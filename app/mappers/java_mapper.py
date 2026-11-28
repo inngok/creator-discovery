@@ -8,7 +8,8 @@ from app.core.confidence import compute_data_confidence
 from app.core.fee_benchmark import get_estimated_fee
 from app.core.location_resolver import resolve_location
 from app.core.models import IngestPayload
-from app.core.discovery_contract import CONTRACT, VERSION, MAX_RECENT_POSTS, EMBEDDING_DIMENSIONS, normalize_classification
+from app.core.discovery_contract import CONTRACT, VERSION, MAX_RECENT_POSTS, EMBEDDING_DIMENSIONS, normalize_classification, vietnamese_niche
+from app.core.creator_search_document import build_creator_search_document
 
 
 def _percent_to_ratio(value: float | None) -> float | None:
@@ -53,7 +54,8 @@ class JavaMapper:
         )
         niche = (result.aiEnrichment.niche if result.aiEnrichment else None) or "UNKNOWN"
         category = (result.aiEnrichment.category if result.aiEnrichment else None) or "UNKNOWN"
-        category, niche = normalize_classification(category, niche)
+        category, _ = normalize_classification(category, niche)
+        niche = vietnamese_niche(niche)
         creator_type = str(creator_type or "UNKNOWN").strip().upper()
         content_summary = (
             result.aiEnrichment.contentSummary
@@ -62,14 +64,9 @@ class JavaMapper:
         )
 
         # 1. Ghép đoạn text ngữ cảnh để mô hình BKAI Bi-Encoder hiểu sâu nhất
-        text_parts = [
-            f"KOL/KOC: {result.creator.displayName or result.creator.username}",
-            f"Chuyên mục: {category} - {niche}",
-            f"Tóm tắt nội dung: {content_summary}",
-        ]
-        if valid_captions:
-            text_parts.append(f"Nội dung bài đăng gần đây: {' | '.join(valid_captions[:5])}")
-        creator_search_text = "\n".join(text_parts)
+        creator_search_text = build_creator_search_document(
+            result.creator.displayName or result.creator.username, category, niche,
+            content_summary, valid_captions)
 
         # 2. Sinh vector 768 chiều dùng mô hình BKAI
         embedding_vector = embedding_service.get_search_embedding(creator_search_text)

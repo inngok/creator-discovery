@@ -15,6 +15,18 @@ class TestShortlistTriggerAPI(unittest.TestCase):
         self.app = FastAPI()
         self.app.include_router(router)
         self.client = TestClient(self.app)
+        self.key_patch = patch.dict(os.environ, {"DB_NORMALIZATION_API_KEY": "refresh-test-key"})
+        self.key_patch.start()
+        self.addCleanup(self.key_patch.stop)
+        self.client.headers.update({"X-Service-Key": "refresh-test-key"})
+
+    @patch("app.api.routers.crawl_router.trigger_shortlist_crawl_background")
+    def test_browser_cannot_bypass_backend_refresh_quota(self, trigger):
+        response = self.client.post("/api/v1/crawl/shortlist-trigger",
+                                    json={"platform": "TIKTOK", "username": "demo"},
+                                    headers={"X-Service-Key": "wrong-key"})
+        self.assertEqual(response.status_code, 403)
+        trigger.assert_not_called()
 
     @patch("app.api.routers.crawl_router.trigger_shortlist_crawl_background")
     def test_post_shortlist_trigger_success(self, mock_trigger):

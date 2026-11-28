@@ -9,7 +9,7 @@ import tempfile
 import os
 import uuid
 
-from app.core.discovery_contract import CONTRACT, LABELS, VERSION, canonical_label, normalize_classification
+from app.core.discovery_contract import CONTRACT, LABELS, VERSION, canonical_label, normalize_classification, vietnamese_niche
 from app.core.post_dates import normalize_post_date
 from app.core.postgres_connection import connect_postgres
 
@@ -74,6 +74,7 @@ def assess_record(row, *, now=None):
             reasons.append(reason)
 
     category, niche = normalize_classification(row.get("category"), row.get("niche"))
+    niche = vietnamese_niche(row.get("niche"))
     if not reviewed:
         propose("category", category, "CANONICAL_CATEGORY_FROM_OBSERVED_NICHE")
         propose("niche", niche, "CANONICAL_NICHE_ALIASES")
@@ -124,7 +125,7 @@ def assess_record(row, *, now=None):
         propose("contentSummary", build_content_summary("", captions), "SUMMARY_FROM_STORED_POST_EXCERPTS")
     else:
         review.append("NO_PUBLIC_POST_EVIDENCE_RECRAWL_NEEDED")
-    clear_embedding = bool(row.get("embedding") and ("contentSummary" in changes or
+    clear_embedding = bool(row.get("embedding") and ("contentSummary" in changes or "niche" in changes or
         ("category" in changes and canonical_label(row.get("category")) != category)))
     if clear_embedding:
         reasons.append("STALE_EMBEDDING_INVALIDATED_USE_LEXICAL_RETRIEVAL")

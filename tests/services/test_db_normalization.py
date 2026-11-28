@@ -31,7 +31,7 @@ class DbNormalizationTest(unittest.TestCase):
         original = record()
         result = assess_record(original, now=NOW)
         self.assertEqual(result["changes"]["category"], "HOME")
-        self.assertEqual(result["changes"]["niche"], "HOME")
+        self.assertEqual(result["changes"].get("niche", original["niche"]), "Gia dụng")
         self.assertEqual(result["changes"]["creatorType"], "KOC")
         self.assertEqual(result["changes"]["engagementRate"], "0.0050")
         self.assertEqual(result["changes"]["freshnessStatus"], "STALE")

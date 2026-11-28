@@ -71,7 +71,7 @@ class DbNormalizationPostgresTest(unittest.TestCase):
         self.assertEqual(result["appliedCount"], 1)
         category, niche, rate, collected, observed, fresh = self.execute(
             "SELECT category,niche,engagement_rate,collected_at,observed_at,freshness_status FROM public_creator_metric", fetch=True)[0]
-        self.assertEqual((category, niche, str(rate), fresh), ("HOME", "HOME", "0.0050", "STALE"))
+        self.assertEqual((category, niche, str(rate), fresh), ("HOME", "Gia dụng", "0.0050", "STALE"))
         self.assertEqual((collected, observed), (self.observed, self.observed))
         self.assertEqual(self.execute("SELECT count(*) FROM post", fetch=True)[0][0], 3)
         self.assertIsNone(self.execute("SELECT embedding FROM creator", fetch=True)[0][0])
@@ -136,7 +136,7 @@ class DbNormalizationPostgresTest(unittest.TestCase):
         self.execute("UPDATE public_creator_metric SET category='BEAUTY',niche='Thực phẩm, Gia dụng'")
         plan = self.service.preview(category="Ẩm thực & Nhà hàng")
         self.assertEqual(plan["totalAudited"], 1)
-        self.assertEqual(plan["items"][0]["changes"]["niche"], "FOOD, HOME")
+        self.assertEqual(plan["items"][0]["changes"].get("niche", plan["items"][0]["before"]["niche"]), "Thực phẩm, Gia dụng")
 
     def test_v19_database_without_visibility_column_can_be_previewed_without_schema_changes(self):
         self.execute("ALTER TABLE creator DROP COLUMN discovery_hidden")

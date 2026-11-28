@@ -32,6 +32,8 @@ def _build_labels(contract):
 
 LABELS = _build_labels(CONTRACT)
 CATEGORY_CODES = frozenset(label["code"] for label in CONTRACT["categories"])
+_VIETNAMESE_NAMES = {label["code"]: label.get("displayName", label["code"])
+                    for label in [*CONTRACT["categories"], *CONTRACT["niches"]]}
 
 
 def _contract_endpoint() -> str | None:
@@ -81,6 +83,32 @@ def parent_category(value):
     refresh_contract()
     label = LABELS.get(_key(value))
     return label.get("category", label["code"]) if label else None
+
+
+def vietnamese_niche(value):
+    """Translate known aliases only; retain observed custom niches without inventing subtopics."""
+    parts = [value] if _key(value) in LABELS else str(value or "").split(",")
+    names = []
+    for part in parts:
+        observed = " ".join(unicodedata.normalize("NFC", str(part)).strip().split())
+        code = canonical_label(part)
+        if code != "UNKNOWN":
+            label = LABELS.get(_key(code), {})
+            # Broad category aliases need not describe the same specific niche:
+            # retain observed Vietnamese 'Mỹ phẩm' rather than flattening it to 'Làm đẹp'.
+            if not label.get("category") and any(ord(char) > 127 for char in observed):
+                name = observed
+            else:
+                name = label.get("displayName") or _VIETNAMESE_NAMES.get(code, code)
+            if name not in names:
+                names.append(name)
+    return ", ".join(names) or "UNKNOWN"
+
+
+def vietnamese_label(value):
+    code = canonical_label(value)
+    label = LABELS.get(_key(code), {})
+    return label.get("displayName") or _VIETNAMESE_NAMES.get(code, code)
 
 
 def normalize_classification(category, niche):

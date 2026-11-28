@@ -1,6 +1,6 @@
 import asyncio
 from typing import Any, Optional
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends, Header
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.models import IngestPayload
@@ -182,7 +182,18 @@ class ShortlistTriggerRequest(BaseModel):
     campaignId: Optional[str] = None
 
 
-@router.post("/shortlist-trigger", summary="Kích hoạt cào dữ liệu khi Creator được thêm vào Shortlist")
+def require_refresh_service_key(x_service_key: Optional[str] = Header(default=None)):
+    import os
+    import hmac
+    configured = os.environ.get("DB_NORMALIZATION_API_KEY") or os.environ.get("JAVA_BACKEND_SECRET")
+    if not configured:
+        raise HTTPException(status_code=503, detail="Refresh service authentication is not configured")
+    if not x_service_key or not hmac.compare_digest(x_service_key, configured):
+        raise HTTPException(status_code=403, detail="Backend service authentication required")
+
+
+@router.post("/shortlist-trigger", summary="Cập nhật dữ liệu theo yêu cầu đã kiểm tra quota ở backend",
+             dependencies=[Depends(require_refresh_service_key)])
 async def trigger_shortlist_crawl(request: ShortlistTriggerRequest) -> dict:
     try:
         clean_user = request.username.removeprefix("@").strip()

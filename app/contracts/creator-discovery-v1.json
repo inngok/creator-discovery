@@ -5,54 +5,265 @@
   "maxRecentPosts": 3,
   "embeddingDimensions": 768,
   "minDataConfidence": 0.7,
-  "acceptedCreatorTypes": ["KOL", "KOC"],
+  "acceptedCreatorTypes": [
+    "KOL",
+    "KOC"
+  ],
   "categories": [
-    {"code":"BEAUTY","aliases":["Beauty","Làm đẹp","Làm đẹp & Mỹ phẩm","Mỹ phẩm & Làm đẹp","Mỹ phẩm","Review mỹ phẩm","Cosmetics"],"searchTerms":["Làm đẹp","Mỹ phẩm","Chăm sóc cá nhân"]},
-    {"code":"FOOD","aliases":["Ẩm thực","Ẩm thực và ăn uống","Ẩm thực và Đồ ăn vặt","Ẩm thực & Nhà hàng","Thực phẩm","Thực phẩm & Đồ uống","Thực phẩm & Nấu ăn","Ăn uống"],"searchTerms":["Thực phẩm & Đồ uống","Thực phẩm & Nấu ăn","Ăn uống"]},
-    {"code":"TECH","aliases":["TECHNOLOGY","Công nghệ","Công nghệ & Điện thoại / PC","IT & Cao Kỹ Thuật","Máy móc & Thiết bị","Điện tử"],"searchTerms":["Công nghệ","Điện tử","Review điện thoại"]},
-    {"code":"FASHION","aliases":["Fashion","Thời trang","Thời trang & Phong cách","Thời trang & Phụ kiện","Trang phục","Quần áo & Phụ kiện","Giày dép"],"searchTerms":["Quần áo & Phụ kiện","Thời trang","Giày dép"]},
-    {"code":"LIFESTYLE","aliases":["Đời sống & Gia đình","Phong cách sống","Lối sống & Sáng tạo","Đời sống, Sức khỏe & Gia đình","Đời sống"],"searchTerms":["Phong cách sống","Đời sống"]},
-    {"code":"HOME","aliases":["Gia dụng","Đồ gia dụng","Đánh giá đồ gia dụng","HOME_APPLIANCE_REVIEW","Nhà cửa, Nội thất & Thiết bị gia dụng"],"searchTerms":["Review đồ gia dụng","Nhà cửa nội thất"]},
-    {"code":"PETS","aliases":["Thú cưng","Chăm sóc thú cưng"],"searchTerms":["Thú cưng","Chăm sóc thú cưng"]},
-    {"code":"HEALTH","aliases":["Sức khỏe","Chăm sóc sức khỏe","WELLNESS","Sức khỏe & Sống khỏe"],"searchTerms":["Chăm sóc sức khỏe"]},
-    {"code":"MOTHER_BABY","aliases":["Mẹ & Bé","Mẹ và Bé"],"searchTerms":["Mẹ và Bé"]},
-    {"code":"TRAVEL","aliases":["Du lịch","Du lịch & Trải nghiệm","Đi lại & Du lịch"],"searchTerms":["Du lịch","Du lịch & Trải nghiệm"]},
-    {"code":"ENTERTAINMENT","aliases":["Giải trí","Truyền thông & Giải trí","Hài hước","MCN"],"searchTerms":["Truyền thông & Giải trí","Hài hước"]},
-    {"code":"EDUCATION","aliases":["Giáo dục","Giáo dục & Đào tạo"],"searchTerms":["Giáo dục & Đào tạo"]},
-    {"code":"SPORTS","aliases":["Thể thao","Sức khỏe & Thể hình"],"searchTerms":["Thể thao","Thể hình"]},
-    {"code":"GAMING","aliases":["Game","Trò chơi"],"searchTerms":["Gaming","Game"]},
-    {"code":"AUTOMOTIVE","aliases":["Ô tô","Xe cộ","Ô tô & Xe máy"],"searchTerms":["Ô tô","Xe máy"]},
-    {"code":"FINANCE","aliases":["Tài chính","Tài chính & Đầu tư"],"searchTerms":["Tài chính & Đầu tư"]}
+    {
+      "code": "BEAUTY",
+      "aliases": [
+        "Beauty",
+        "Làm đẹp",
+        "Làm đẹp & Mỹ phẩm",
+        "Mỹ phẩm & Làm đẹp",
+        "Mỹ phẩm",
+        "Review mỹ phẩm",
+        "Cosmetics"
+      ],
+      "searchTerms": [
+        "Làm đẹp",
+        "Mỹ phẩm",
+        "Chăm sóc cá nhân"
+      ],
+      "displayName": "Làm đẹp"
+    },
+    {
+      "code": "FOOD",
+      "aliases": [
+        "Ẩm thực",
+        "Ẩm thực và ăn uống",
+        "Ẩm thực và Đồ ăn vặt",
+        "Ẩm thực & Nhà hàng",
+        "Thực phẩm",
+        "Thực phẩm & Đồ uống",
+        "Thực phẩm & Nấu ăn",
+        "Ăn uống"
+      ],
+      "searchTerms": [
+        "Thực phẩm & Đồ uống",
+        "Thực phẩm & Nấu ăn",
+        "Ăn uống"
+      ],
+      "displayName": "Ẩm thực"
+    },
+    {
+      "code": "TECH",
+      "aliases": [
+        "TECHNOLOGY",
+        "Công nghệ",
+        "Công nghệ & Điện thoại / PC",
+        "IT & Cao Kỹ Thuật",
+        "Máy móc & Thiết bị",
+        "Điện tử"
+      ],
+      "searchTerms": [
+        "Công nghệ",
+        "Điện tử",
+        "Review điện thoại"
+      ],
+      "displayName": "Công nghệ"
+    },
+    {
+      "code": "FASHION",
+      "aliases": [
+        "Fashion",
+        "Thời trang",
+        "Thời trang & Phong cách",
+        "Thời trang & Phụ kiện",
+        "Trang phục",
+        "Quần áo & Phụ kiện",
+        "Giày dép"
+      ],
+      "searchTerms": [
+        "Quần áo & Phụ kiện",
+        "Thời trang",
+        "Giày dép"
+      ],
+      "displayName": "Thời trang"
+    },
+    {
+      "code": "LIFESTYLE",
+      "aliases": [
+        "Đời sống & Gia đình",
+        "Phong cách sống",
+        "Lối sống & Sáng tạo",
+        "Đời sống, Sức khỏe & Gia đình",
+        "Đời sống"
+      ],
+      "searchTerms": [
+        "Phong cách sống",
+        "Đời sống"
+      ],
+      "displayName": "Phong cách sống"
+    },
+    {
+      "code": "HOME",
+      "aliases": [
+        "Gia dụng",
+        "Đồ gia dụng",
+        "Đánh giá đồ gia dụng",
+        "HOME_APPLIANCE_REVIEW",
+        "Nhà cửa, Nội thất & Thiết bị gia dụng"
+      ],
+      "searchTerms": [
+        "Review đồ gia dụng",
+        "Nhà cửa nội thất"
+      ],
+      "displayName": "Gia dụng"
+    },
+    {
+      "code": "PETS",
+      "aliases": [
+        "Thú cưng",
+        "Chăm sóc thú cưng"
+      ],
+      "searchTerms": [
+        "Thú cưng",
+        "Chăm sóc thú cưng"
+      ],
+      "displayName": "Thú cưng"
+    },
+    {
+      "code": "HEALTH",
+      "aliases": [
+        "Sức khỏe",
+        "Chăm sóc sức khỏe",
+        "WELLNESS",
+        "Sức khỏe & Sống khỏe"
+      ],
+      "searchTerms": [
+        "Chăm sóc sức khỏe"
+      ],
+      "displayName": "Sức khỏe"
+    },
+    {
+      "code": "MOTHER_BABY",
+      "aliases": [
+        "Mẹ & Bé",
+        "Mẹ và Bé"
+      ],
+      "searchTerms": [
+        "Mẹ và Bé"
+      ],
+      "displayName": "Mẹ và Bé"
+    },
+    {
+      "code": "TRAVEL",
+      "aliases": [
+        "Du lịch",
+        "Du lịch & Trải nghiệm",
+        "Đi lại & Du lịch"
+      ],
+      "searchTerms": [
+        "Du lịch",
+        "Du lịch & Trải nghiệm"
+      ],
+      "displayName": "Du lịch"
+    },
+    {
+      "code": "ENTERTAINMENT",
+      "aliases": [
+        "Giải trí",
+        "Truyền thông & Giải trí",
+        "Hài hước",
+        "MCN"
+      ],
+      "searchTerms": [
+        "Truyền thông & Giải trí",
+        "Hài hước"
+      ],
+      "displayName": "Giải trí"
+    },
+    {
+      "code": "EDUCATION",
+      "aliases": [
+        "Giáo dục",
+        "Giáo dục & Đào tạo"
+      ],
+      "searchTerms": [
+        "Giáo dục & Đào tạo"
+      ],
+      "displayName": "Giáo dục"
+    },
+    {
+      "code": "SPORTS",
+      "aliases": [
+        "Thể thao",
+        "Sức khỏe & Thể hình"
+      ],
+      "searchTerms": [
+        "Thể thao",
+        "Thể hình"
+      ],
+      "displayName": "Thể thao"
+    },
+    {
+      "code": "GAMING",
+      "aliases": [
+        "Game",
+        "Trò chơi"
+      ],
+      "searchTerms": [
+        "Gaming",
+        "Game"
+      ],
+      "displayName": "Trò chơi"
+    },
+    {
+      "code": "AUTOMOTIVE",
+      "aliases": [
+        "Ô tô",
+        "Xe cộ",
+        "Ô tô & Xe máy"
+      ],
+      "searchTerms": [
+        "Ô tô",
+        "Xe máy"
+      ],
+      "displayName": "Ô tô"
+    },
+    {
+      "code": "FINANCE",
+      "aliases": [
+        "Tài chính",
+        "Tài chính & Đầu tư"
+      ],
+      "searchTerms": [
+        "Tài chính & Đầu tư"
+      ],
+      "displayName": "Tài chính"
+    }
   ],
   "niches": [
-    {"code":"SKINCARE","category":"BEAUTY","aliases":["Chăm sóc da","Chăm sóc da & Skincare","Dưỡng da","Review skincare"]},
-    {"code":"HAIRCARE","category":"BEAUTY","aliases":["Chăm sóc tóc","Chăm sóc và tạo mẫu tóc"]},
-    {"code":"MAKEUP","category":"BEAUTY","aliases":["Trang điểm","Trang điểm & Mỹ phẩm"]},
-    {"code":"FRAGRANCE","category":"BEAUTY","aliases":["Nước hoa","Body mist"]},
-    {"code":"WOMENSWEAR","category":"FASHION","aliases":["Thời trang nữ","Đồ nữ","Váy đầm"]},
-    {"code":"MENSWEAR","category":"FASHION","aliases":["Thời trang nam","Đồ nam"]},
-    {"code":"FOOTWEAR","category":"FASHION","aliases":["Giày dép nữ","Giày dép nam","Sneaker"]},
-    {"code":"ACCESSORIES","category":"FASHION","aliases":["Phụ kiện thời trang","Túi xách","Trang sức"]},
-    {"code":"COOKING","category":"FOOD","aliases":["Nấu ăn","Công thức nấu ăn","Vào bếp"]},
-    {"code":"FOOD_REVIEW","category":"FOOD","aliases":["Review đồ ăn","Review ẩm thực","Ăn vặt"]},
-    {"code":"BEVERAGE","category":"FOOD","aliases":["Đồ uống","Pha chế","Cà phê","Trà sữa"]},
-    {"code":"SMARTPHONE","category":"TECH","aliases":["Điện thoại","Review điện thoại"]},
-    {"code":"PC_LAPTOP","category":"TECH","aliases":["Laptop","PC","Máy tính"]},
-    {"code":"GADGETS","category":"TECH","aliases":["Phụ kiện công nghệ","Đồ công nghệ","Đánh giá công nghệ"]},
-    {"code":"HOME_APPLIANCE","category":"HOME","aliases":["Đồ gia dụng thông minh","Review gia dụng"]},
-    {"code":"HOME_DECOR","category":"HOME","aliases":["Decor","Nội thất","Nhà cửa nội thất"]},
-    {"code":"DAILY_VLOG","category":"LIFESTYLE","aliases":["Vlog đời sống","Đời sống cá nhân","Cuộc sống hàng ngày"]},
-    {"code":"DOMESTIC_TRAVEL","category":"TRAVEL","aliases":["Du lịch trong nước","Review du lịch","Check-in"]},
-    {"code":"BABY_CARE","category":"MOTHER_BABY","aliases":["Chăm sóc bé","Đồ cho bé","Sữa tã"]},
-    {"code":"PARENTING","category":"MOTHER_BABY","aliases":["Làm mẹ","Nuôi dạy con","Mẹ bầu"]},
-    {"code":"FITNESS","category":"HEALTH","aliases":["Tập gym","Yoga","Giảm cân","Thể hình"]},
-    {"code":"NUTRITION","category":"HEALTH","aliases":["Dinh dưỡng","Thực phẩm chức năng","Eat clean"]},
-    {"code":"PET_CARE","category":"PETS","aliases":["Chó mèo","Thức ăn thú cưng"]},
-    {"code":"COMEDY","category":"ENTERTAINMENT","aliases":["Tiểu phẩm","Video hài"]},
-    {"code":"LANGUAGE_LEARNING","category":"EDUCATION","aliases":["Học tiếng Anh","Học ngoại ngữ","IELTS"]},
-    {"code":"STUDY_TIPS","category":"EDUCATION","aliases":["Đồ dùng học tập","Học tập","Chia sẻ kiến thức"]},
-    {"code":"MOBILE_GAMING","category":"GAMING","aliases":["Game mobile","Liên Quân","PUBG Mobile"]},
-    {"code":"MOTORBIKE","category":"AUTOMOTIVE","aliases":["Xe máy","Bảo dưỡng xe máy","Độ xe"]},
-    {"code":"PERSONAL_FINANCE","category":"FINANCE","aliases":["Tài chính cá nhân","Tiết kiệm","Đầu tư"]}
+    {
+      "code": "SKINCARE",
+      "category": "BEAUTY",
+      "aliases": [
+        "Chăm sóc da",
+        "Chăm sóc da & Skincare",
+        "Dưỡng da",
+        "Review skincare"
+      ],
+      "displayName": "Chăm sóc da"
+    },
+    {
+      "code": "HAIRCARE",
+      "category": "BEAUTY",
+      "aliases": [
+        "Chăm sóc tóc",
+        "Chăm sóc và tạo mẫu tóc"
+      ],
+      "displayName": "Chăm sóc tóc"
+    },
+    {
+      "code": "MAKEUP",
+      "category": "BEAUTY",
+      "aliases": [
+        "Trang điểm",
+        "Trang điểm & Mỹ phẩm"
+      ],
+      "displayName": "Trang điểm"
+    }
   ]
 }

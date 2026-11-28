@@ -63,6 +63,7 @@ async def get_crawl_overview(
             "status": r.processing_status.value if hasattr(r.processing_status, "value") else str(r.processing_status),
             "decision": r.decision.value if hasattr(r.decision, "value") else str(r.decision),
             "primaryType": r.primary_type,
+            "sources": getattr(r, "sources", None) or [],
             "updatedAt": r.updated_at,
         }
         for r in activity_records

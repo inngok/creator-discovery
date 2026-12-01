@@ -27,7 +27,7 @@ logger = setup_logger("audit_service")
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DATA_DIR = os.path.join(ROOT_DIR, "data")
-AUDIT_REPORT_PATH = os.path.join(DATA_DIR, "audit_reports.json")
+AUDIT_REPORT_PATH = os.environ.get("AUDIT_REPORT_PATH") or os.path.join(DATA_DIR, "audit_reports.json")
 
 VALID_CREATOR_TYPES = {"KOL", "KOC"}
 

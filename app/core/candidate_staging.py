@@ -16,7 +16,7 @@ DB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.ab
 if not os.path.exists(DB_DIR):
     os.makedirs(DB_DIR, exist_ok=True)
 
-SQLITE_STAGING_PATH = os.path.join(DB_DIR, "candidate_staging.db")
+SQLITE_STAGING_PATH = os.environ.get("CANDIDATE_STAGING_PATH") or os.path.join(DB_DIR, "candidate_staging.db")
 
 
 class CandidateStagingRecord(BaseModel):

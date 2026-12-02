@@ -235,6 +235,19 @@ def crawl_single_koc_live(username_or_url: str, platform: str = "TIKTOK",
         f"[LIVE CRAWL] Cào thành công @{unique_id} ({latency_ms:.1f}ms): {followers:,} fl | {len(recent_posts)} clips | {decision_result.primary_type}"
     )
 
+    post_dicts = [p for p in recent_posts if isinstance(p, dict)]
+    post_count = len(post_dicts)
+    avg_views = round(sum(float(p.get("views") or 0) for p in post_dicts) / post_count, 2) if post_count else 0.0
+    avg_likes = round(sum(float(p.get("likes") or 0) for p in post_dicts) / post_count, 2) if post_count else 0.0
+    avg_comments = round(sum(float(p.get("comments") or 0) for p in post_dicts) / post_count, 2) if post_count else 0.0
+    avg_shares = round(sum(float(p.get("shares") or 0) for p in post_dicts) / post_count, 2) if post_count else 0.0
+    total_engagements = avg_likes + avg_comments + avg_shares
+    engagement_rate = (
+        round((total_engagements / followers) * 100, 4)
+        if followers > 0
+        else (round((total_engagements / avg_views) * 100, 4) if avg_views > 0 else 0.0)
+    )
+
     return {
         "status": "success",
         "platform": platform_upper,
@@ -244,6 +257,16 @@ def crawl_single_koc_live(username_or_url: str, platform: str = "TIKTOK",
         "profile_url": profile_url,
         "avatar_url": avatar_url,
         "followers": followers,
+        "avg_views": avg_views,
+        "avgViews": avg_views,
+        "avg_likes": avg_likes,
+        "avgLikes": avg_likes,
+        "avg_comments": avg_comments,
+        "avgComments": avg_comments,
+        "avg_shares": avg_shares,
+        "avgShares": avg_shares,
+        "engagement_rate": engagement_rate,
+        "engagementRate": engagement_rate,
         "following": following,
         "heart_count": heart_count,
         "video_count": video_count,

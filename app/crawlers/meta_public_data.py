@@ -1,7 +1,7 @@
 """Read structured evidence delivered in public Meta pages, without executing JS."""
 import json
 import re
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from app.core.models import Post
 
@@ -43,12 +43,38 @@ def instagram_profile(soup, username):
     return best
 
 
+def instagram_profile_id(profile, expected_id=None):
+    observed_ids = [str(profile[key]) for key in ("pk", "id") if profile.get(key)]
+    # The same public profile can expose both its numeric pk and Graph ID.
+    if expected_id and expected_id in observed_ids:
+        return expected_id
+    return observed_ids[0] if observed_ids else ""
+
+
 def facebook_plugin(soup):
     for payload in embedded_payloads(soup):
         for node in dictionaries(payload):
             if node.get("pageID") and isinstance(node.get("timelinePosts"), list):
                 return node
     return {}
+
+
+def facebook_redirect_profile_id(request_urls, expected_id):
+    """Recognize a canonical ID only through Facebook's own HTTP redirects."""
+    urls = [urlsplit(url) for url in request_urls]
+    if len(urls) < 2 or any(
+        url.scheme != "https" or url.netloc not in {"www.facebook.com", "facebook.com"}
+        for url in urls
+    ):
+        return None
+    initial, final = urls[0], urls[-1]
+    if initial.path != "/profile.php" or parse_qs(initial.query) != {"id": [expected_id]}:
+        return None
+    if any(url.path != "/profile.php" or not re.fullmatch(r"id=[0-9]+", url.query)
+           for url in urls[1:-1]):
+        return None
+    profile = re.fullmatch(r"/people/[^/]+/([0-9]+)/?", final.path)
+    return profile.group(1) if profile else None
 
 
 def facebook_structured_posts(soup, username, max_posts=12, *, metrics_only=False):

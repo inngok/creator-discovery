@@ -214,7 +214,7 @@ def _crawl_facebook_profile_sync(username: str, *, metrics_only: bool = False) -
 
         try:
             logger.info(f"[Facebook Crawler] Đang mở trang: {url}")
-            page.goto(url, wait_until="domcontentloaded", timeout=30000)
+            response = page.goto(url, wait_until="domcontentloaded", timeout=30000)
             page.wait_for_timeout(3000)
 
             # Đóng popup login
@@ -296,18 +296,29 @@ def _crawl_facebook_profile_sync(username: str, *, metrics_only: bool = False) -
 
             # 4. Bóc tách bài viết gần nhất qua hàm modular
             recent_posts = [] if metrics_only else extract_facebook_posts(soup, clean_slug, max_posts=8)
-            from app.crawlers.meta_public_data import facebook_plugin, facebook_structured_posts, fetch_facebook_public_html
+            from app.crawlers.meta_public_data import (
+                facebook_plugin, facebook_redirect_profile_id, facebook_structured_posts, fetch_facebook_public_html,
+            )
+            redirected_id = None
+            if metrics_only and response is not None and response.ok and page.url == response.url:
+                request_urls = []
+                request = response.request
+                while request:
+                    request_urls.append(request.url)
+                    request = request.redirected_from
+                redirected_id = facebook_redirect_profile_id(reversed(request_urls), clean_slug)
+            public_id = redirected_id or clean_slug
             profile_id = soup.find("meta", property="fb:profile_id")
-            identity_observed = bool(profile_id and profile_id.get("content") == clean_slug)
-            structured_posts = facebook_structured_posts(soup, clean_slug, metrics_only=metrics_only)
+            identity_observed = bool(redirected_id or (profile_id and profile_id.get("content") == clean_slug))
+            structured_posts = facebook_structured_posts(soup, public_id, metrics_only=metrics_only)
             if len(structured_posts) < 3:
                 try:
-                    public_soup = fetch_facebook_public_html(clean_slug)
+                    public_soup = fetch_facebook_public_html(public_id)
                     if public_soup is not None:
                         identity_observed |= str(facebook_plugin(public_soup).get("pageID", "")) == clean_slug
                         structured_posts = list({p.platformPostId: p for p in [
                             *structured_posts, *facebook_structured_posts(
-                                public_soup, clean_slug, metrics_only=metrics_only)]}.values())
+                                public_soup, public_id, metrics_only=metrics_only)]}.values())
                 except Exception as error:
                     logger.warning("[Facebook Crawler] Public HTML unavailable: %s", type(error).__name__)
             if structured_posts:

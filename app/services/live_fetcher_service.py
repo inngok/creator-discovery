@@ -19,6 +19,7 @@ def fetch_raw_creator_profile(
     start_time: float,
     *,
     metrics_only: bool = False,
+    expected_external_id: str | None = None,
 ) -> tuple[dict[str, Any] | None, list[dict[str, Any]], dict[str, Any] | None]:
     """
     Bóc tách thông tin hồ sơ và danh sách bài đăng gần nhất theo từng nền tảng:
@@ -86,7 +87,12 @@ def fetch_raw_creator_profile(
     elif platform_upper == "INSTAGRAM":
         from app.crawlers.instagram_crawler import _crawl_instagram_profile_sync
 
-        ig_payload = _crawl_instagram_profile_sync(clean_user, metrics_only=True) if metrics_only else _crawl_instagram_profile_sync(clean_user)
+        if metrics_only:
+            ig_payload = _crawl_instagram_profile_sync(
+                clean_user, metrics_only=True, expected_external_id=expected_external_id
+            )
+        else:
+            ig_payload = _crawl_instagram_profile_sync(clean_user)
         latency_ms = (time.time() - start_time) * 1000
         if not ig_payload or not ig_payload.creator:
             metrics_tracker.record_request(

@@ -163,7 +163,9 @@ def extract_instagram_posts_from_soup(soup: BeautifulSoup, max_posts: int = 5) -
     return recent_posts, user_pk
 
 
-def _crawl_instagram_profile_sync(username: str, *, metrics_only: bool = False) -> Optional[IngestPayload]:
+def _crawl_instagram_profile_sync(
+    username: str, *, metrics_only: bool = False, expected_external_id: str | None = None
+) -> Optional[IngestPayload]:
     username = username.strip()
     if "instagram.com" in username:
         match = re.search(r"instagram\.com/([^/?&#]+)", username)
@@ -209,7 +211,7 @@ def _crawl_instagram_profile_sync(username: str, *, metrics_only: bool = False) 
 
         content = page.content()
         soup = BeautifulSoup(content, "html.parser")
-        from app.crawlers.meta_public_data import instagram_profile
+        from app.crawlers.meta_public_data import instagram_profile, instagram_profile_id
         structured_profile = instagram_profile(soup, username)
 
         # 1. Trích xuất Metadata Profile
@@ -269,7 +271,7 @@ def _crawl_instagram_profile_sync(username: str, *, metrics_only: bool = False) 
 
         # 2. Trích xuất bài đăng nhanh từ Relay / Script (Không cần mở từng post)
         recent_posts, user_pk = ([], "") if metrics_only else extract_instagram_posts_from_soup(soup, max_posts=5)
-        user_pk = str(structured_profile.get("pk") or structured_profile.get("id") or user_pk)
+        user_pk = instagram_profile_id(structured_profile, expected_external_id if metrics_only else None) or user_pk
         for script in soup.find_all("script", attrs={"type": "application/json"}):
             try:
                 for post in extract_owned_media(json.loads(script.string or "{}"), username, videos_only=metrics_only):

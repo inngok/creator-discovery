@@ -2,7 +2,10 @@ import json
 import unittest
 from bs4 import BeautifulSoup
 
-from app.crawlers.meta_public_data import facebook_structured_posts, instagram_profile, facebook_plugin
+from app.crawlers.meta_public_data import (
+    facebook_plugin, facebook_redirect_profile_id, facebook_structured_posts, instagram_profile,
+    instagram_profile_id,
+)
 from app.core.vietnam_evidence import vietnam_market_evidence
 
 
@@ -25,6 +28,21 @@ class MetaPublicDataTest(unittest.TestCase):
     def test_instagram_profile_identity_not_recommended_account(self):
         data = [{"username": "requested", "follower_count": 12345, "pk": "77"}, {"username": "other", "follower_count": 999999}]
         self.assertEqual(instagram_profile(self.soup(data), "requested")["pk"], "77")
+
+    def test_instagram_metrics_match_either_id_observed_on_the_same_profile(self):
+        profile = {"username": "requested", "pk": "77", "id": "1784"}
+        self.assertEqual(instagram_profile_id(profile, "77"), "77")
+        self.assertEqual(instagram_profile_id(profile, "1784"), "1784")
+        self.assertEqual(instagram_profile_id(profile, "99"), "77")
+
+    def test_facebook_metrics_require_a_first_party_redirect_for_canonical_id(self):
+        original = "https://www.facebook.com/profile.php?id=77"
+        intermediate = "https://www.facebook.com/profile.php?id=88"
+        canonical = "https://www.facebook.com/people/Creator/88/"
+        self.assertEqual(facebook_redirect_profile_id([original, intermediate, canonical], "77"), "88")
+        self.assertIsNone(facebook_redirect_profile_id([original, canonical], "99"))
+        self.assertIsNone(facebook_redirect_profile_id([original, "https://other.test/redirect", canonical], "77"))
+        self.assertIsNone(facebook_redirect_profile_id([canonical], "77"))
 
     def test_linked_facebook_counts_owned_video_plays_including_zero(self):
         base = {"creation_time": 1700000000, "actors": [{"id": "77"}]}

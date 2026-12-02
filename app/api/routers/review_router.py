@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from app.ai.rules.rule_config import Decision, ProcessingStatus
-from app.core.candidate_staging import staging_repo
+from app.core.candidate_staging import CandidateStagingRecord, staging_repo
 from app.core.logger import setup_logger
 from app.workers.tasks import (
     process_facebook_profile,
@@ -21,6 +21,42 @@ class ReviewActionRequest(BaseModel):
     action: str  # "APPROVE_KOC", "APPROVE_KOL", "REJECT", "DEFER"
     reviewer: str = "data_manager"
     note: Optional[str] = ""
+
+
+class SubmitReviewRequest(BaseModel):
+    platform: str
+    username: str
+    display_name: str = ""
+    author_id: str = ""
+    profile_url: str = ""
+    bio: str = ""
+    followers: int = 0
+    recent_posts: list[dict[str, Any]] = []
+    reason_codes: list[str] = []
+
+
+@router.post("/submit", summary="Lưu hồ sơ vào danh sách chờ kiểm duyệt")
+async def submit_for_review(request: SubmitReviewRequest):
+    platform = request.platform.upper()
+    username = request.username.strip().lstrip("@")
+    if platform not in {"TIKTOK", "FACEBOOK", "INSTAGRAM"} or not username:
+        raise HTTPException(status_code=400, detail="Nền tảng hoặc tài khoản không hợp lệ")
+    previous = staging_repo.get_candidate(platform, username)
+    record = CandidateStagingRecord(
+        platform=platform, username=username, external_id=request.author_id,
+        display_name=request.display_name, profile_url=request.profile_url,
+        processing_status=ProcessingStatus.PREFLIGHT_DONE, decision=Decision.NEEDS_MANAGER_REVIEW,
+        trigger_source="manual", reason_codes=[*request.reason_codes, "MANUAL_REVIEW_REQUESTED"],
+        evidence_summary={"bio": request.bio, "followers": request.followers,
+                          "audit_posts": request.recent_posts[:5]},
+    )
+    if previous:
+        record.id = previous.id
+    staging_repo.upsert_candidate(record)
+    saved = staging_repo.get_candidate(platform, username)
+    if not saved or saved.decision != Decision.NEEDS_MANAGER_REVIEW:
+        raise HTTPException(status_code=500, detail="Chưa lưu được hồ sơ chờ duyệt")
+    return {"candidateId": saved.id, "status": "NEEDS_MANAGER_REVIEW", "platform": platform, "username": username}
 
 
 class CandidateReviewItem(BaseModel):

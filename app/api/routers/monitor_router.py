@@ -28,6 +28,7 @@ async def get_review_candidates(
             "profile_url": record.profile_url, "decision": record.decision.value,
             "primary_type": record.primary_type, "reason_codes": record.reason_codes,
             "followers": evidence.get("followers"), "collected_at": record.updated_at,
+            "bio": evidence.get("bio", ""),
         }
         if isinstance(evidence.get("audit_posts"), list):
             item["recent_posts"] = evidence["audit_posts"]

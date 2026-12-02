@@ -10,6 +10,18 @@ from app.api.routers.monitor_router import get_review_candidates
 
 
 class ReviewCandidateFeedTest(unittest.TestCase):
+    def test_submitted_instagram_profile_appears_in_review_feed(self):
+        from app.api.routers.review_router import SubmitReviewRequest, submit_for_review
+        saved = asyncio.run(submit_for_review(SubmitReviewRequest(
+            platform="INSTAGRAM", username="@phu_wwii", display_name="Lương Phú Quí",
+            followers=1806, bio="ACTOR", recent_posts=[{"platformPostId": "one", "caption": "Bài đăng"}])))
+        feed = asyncio.run(get_review_candidates(limit=200, offset=0))
+        row = next(item for item in feed["items"] if item["username"] == "phu_wwii")
+        self.assertEqual(row["candidate_id"], saved["candidateId"])
+        self.assertEqual(row["platform"], "INSTAGRAM")
+        self.assertEqual(row["bio"], "ACTOR")
+        self.assertEqual(row["decision"], "NEEDS_MANAGER_REVIEW")
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)

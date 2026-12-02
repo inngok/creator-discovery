@@ -78,6 +78,16 @@ def verify_discovery_profile(candidate: dict, allow_review_candidate: bool = Fal
         from app.core.vietnam_evidence import vietnam_market_evidence
         candidate["market_check"] = vietnam_market_evidence(profile, posts)
         if not candidate["market_check"]["matches"]:
+            unknown_market = candidate["market_check"]["market"] == "UNKNOWN"
+            if unknown_market:
+                from app.core.candidate_staging import CandidateStagingRecord, staging_repo
+                staging_repo.upsert_candidate(CandidateStagingRecord(
+                    platform=platform, username=username, external_id=profile.get("author_id", ""),
+                    display_name=profile.get("display_name", username), profile_url=profile.get("profile_url", ""),
+                    decision=Decision.NEEDS_MANAGER_REVIEW,
+                    reason_codes=["INSUFFICIENT_VIETNAM_EVIDENCE"],
+                    evidence_summary={"market_check": candidate["market_check"], "bio": profile.get("bio", ""),
+                                      "followers": profile.get("followers"), "audit_posts": posts[:5]}))
             logger.info("[DISCOVERY DROP] %s @%s: %s", platform, username, candidate["market_check"]["reasons"])
             report_crawl_progress(
                 f"{platform}: @{username} không đủ bằng chứng thuộc thị trường Việt Nam.",
@@ -88,7 +98,8 @@ def verify_discovery_profile(candidate: dict, allow_review_candidate: bool = Fal
             report_discovery_rejection(build_discovery_rejection_result(
                 candidate,
                 reason_codes=candidate["market_check"].get("reasons") or ["INSUFFICIENT_VIETNAM_EVIDENCE"],
-                summary_reason="Chưa đủ bằng chứng thuộc thị trường Việt Nam.",
+                summary_reason=("Chờ xác minh thị trường: chưa lấy đủ bằng chứng từ hồ sơ và bài đăng."
+                                if unknown_market else "Hồ sơ có thông tin thuộc thị trường khác."),
                 profile=profile,
                 posts=posts,
             ))

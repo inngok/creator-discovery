@@ -30,6 +30,7 @@ class CandidateStagingRecord(BaseModel):
     processing_status: ProcessingStatus = ProcessingStatus.DISCOVERED
     decision: Decision = Decision.SKIP_INSUFFICIENT
     primary_type: str = "UNKNOWN"
+    trigger_source: str | None = None
     reason_codes: list[str] = Field(default_factory=list)
     matched_signals: list[str] = Field(default_factory=list)
     evidence_summary: dict[str, Any] = Field(default_factory=dict)
@@ -98,6 +99,9 @@ class CandidateStagingRepository:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_stg_decision ON candidate_staging(decision);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_stg_status ON candidate_staging(processing_status);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_stg_plat_extid ON candidate_staging(platform, external_id);")
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(candidate_staging)")}
+            if "trigger_source" not in columns:
+                conn.execute("ALTER TABLE candidate_staging ADD COLUMN trigger_source TEXT")
             conn.commit()
 
     def upsert_candidate(self, record: CandidateStagingRecord) -> CandidateStagingRecord:
@@ -109,8 +113,8 @@ class CandidateStagingRepository:
                     id, platform, external_id, username, display_name, profile_url,
                     processing_status, decision, primary_type, reason_codes,
                     matched_signals, evidence_summary, rule_version, retry_count,
-                    last_checked_at, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    last_checked_at, created_at, updated_at, trigger_source
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(platform, username) DO UPDATE SET
                     external_id = COALESCE(excluded.external_id, candidate_staging.external_id),
                     display_name = COALESCE(excluded.display_name, candidate_staging.display_name),
@@ -124,6 +128,7 @@ class CandidateStagingRepository:
                     rule_version = excluded.rule_version,
                     retry_count = excluded.retry_count,
                     last_checked_at = excluded.last_checked_at,
+                    trigger_source = COALESCE(excluded.trigger_source, candidate_staging.trigger_source),
                     updated_at = ?
             """, (
                 record.id,
@@ -143,10 +148,24 @@ class CandidateStagingRepository:
                 record.last_checked_at,
                 record.created_at,
                 now_str,
+                record.trigger_source,
                 now_str,
             ))
             conn.commit()
         return record
+
+    def set_trigger_source(self, platform: str, username: str, trigger_source: str):
+        """Record the origin of the latest run without changing its classification."""
+        if trigger_source not in {"manual", "scheduled", "workflow", "discovery", "unknown"}:
+            raise ValueError("Unsupported crawl trigger source")
+        clean_user = username.removeprefix("@").strip()
+        with self._get_connection() as conn:
+            conn.execute(
+                "UPDATE candidate_staging SET trigger_source = ? "
+                "WHERE platform = ? AND (username = ? OR username = ?)",
+                (trigger_source, platform.upper(), clean_user, f"@{clean_user}"),
+            )
+            conn.commit()
 
     def get_candidate(self, platform: str, username: str) -> CandidateStagingRecord | None:
         clean_user = username.removeprefix("@").strip()
@@ -458,6 +477,7 @@ class CandidateStagingRepository:
             processing_status=ProcessingStatus(row["processing_status"]),
             decision=Decision(row["decision"]),
             primary_type=row["primary_type"],
+            trigger_source=row["trigger_source"],
             reason_codes=json.loads(row["reason_codes"]) if row["reason_codes"] else [],
             matched_signals=json.loads(row["matched_signals"]) if row["matched_signals"] else [],
             evidence_summary=json.loads(row["evidence_summary"]) if row["evidence_summary"] else {},

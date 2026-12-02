@@ -23,6 +23,7 @@ async def get_review_candidates(
         evidence = record.evidence_summary or {}
         item = {
             "status": "success", "platform": record.platform, "username": record.username,
+            "candidate_id": record.id,
             "display_name": record.display_name, "author_id": record.external_id,
             "profile_url": record.profile_url, "decision": record.decision.value,
             "primary_type": record.primary_type, "reason_codes": record.reason_codes,
@@ -64,6 +65,7 @@ async def get_crawl_overview(
             "decision": r.decision.value if hasattr(r.decision, "value") else str(r.decision),
             "primaryType": r.primary_type,
             "sources": getattr(r, "sources", None) or [],
+            "triggerSource": r.trigger_source or "unknown",
             "updatedAt": r.updated_at,
         }
         for r in activity_records

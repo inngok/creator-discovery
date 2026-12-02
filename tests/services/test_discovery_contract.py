@@ -36,6 +36,8 @@ class DiscoveryContractTest(unittest.TestCase):
             payload = case["payload"]
             self.assertEqual(payload["category"], case["expectedCategory"])
             self.assertEqual(payload["creatorType"], "KOC")
+            self.assertIn("bio", payload)
+            self.assertEqual(payload["bio"], payload["recentPosts"][0]["caption"])
             self.assertEqual(payload["contractVersion"], CONTRACT["version"])
             self.assertEqual(payload["engagementRateUnit"], "RATIO")
             self.assertEqual(len(payload["recentPosts"]), 3)

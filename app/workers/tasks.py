@@ -28,6 +28,23 @@ AUTHORIZED_DEEP_CRAWL_DECISIONS = {
 VALID_CREATOR_TYPES = {"KOL", "KOC"}
 
 
+@app.task(bind=True, queue="default")
+def discovery_refresh_job(self, targets: list[dict]) -> dict:
+    """Verify every candidate before discovery exposes it; never reuse cached failures."""
+    from app.services.discovery_refresh_service import refresh_discovery_creator
+    results = []
+    for target in targets:
+        try:
+            result = refresh_discovery_creator(target["platform"], target["username"],
+                                               target["expected_external_id"], target["inactive_days"])
+        except Exception as error:
+            logger.warning("Discovery live verification failed: %s", type(error).__name__)
+            result = {"status": "UNVERIFIED", "reason": "LIVE_REFRESH_FAILED"}
+        results.append({**result, "creatorId": target["creator_id"]})
+        self.update_state(state="PROGRESS", meta={"processed": len(results), "total": len(targets)})
+    return {"results": results, "processed": len(results), "total": len(targets)}
+
+
 def _get_deep_crawl_task(platform: str):
     """Bảng ánh xạ (Dispatch Table) chọn Deep Crawl Task theo nền tảng (0 if-else)."""
     return {
@@ -55,7 +72,8 @@ def _get_pg_connection():
 # ==============================================================================
 @app.task(bind=True, max_retries=2, queue="preflight_queue")
 def preflight_candidate_task(
-    self, platform: str, username: str, is_refresh: bool = False
+    self, platform: str, username: str, is_refresh: bool = False,
+    trigger_source: str = "unknown",
 ) -> dict:
     """
     PHA 1: CELERY PREFLIGHT TASK (Siêu nhẹ)
@@ -73,6 +91,7 @@ def preflight_candidate_task(
             platform=plat_upper, username=clean_user, is_refresh=is_refresh
         )
         decision = decision_result.decision
+        staging_repo.set_trigger_source(plat_upper, clean_user, trigger_source)
 
         if decision == Decision.RETRY_PREFLIGHT:
             raise self.retry(countdown=180)
@@ -87,7 +106,7 @@ def preflight_candidate_task(
             task_fn = _get_deep_crawl_task(plat_upper)
             if task_fn:
                 task_args = [clean_user, True] if is_refresh else [clean_user]
-                task_fn.apply_async(args=task_args, queue="deep_crawl_queue")
+                task_fn.apply_async(args=task_args, kwargs={"trigger_source": trigger_source}, queue="deep_crawl_queue")
 
             logger.info(
                 f"[CELERY PREFLIGHT GATE] Đã kích hoạt Deep Crawl cho @{clean_user} (Decision: {decision.value})"
@@ -120,6 +139,7 @@ def _execute_deep_crawl(
     crawl_fn: Callable[[str], Optional[object]],
     is_refresh: bool = False,
     retry_countdown: int = 180,
+    trigger_source: str = "unknown",
 ) -> Optional[dict]:
     """Luồng xử lý Deep Crawl hợp nhất cho mọi nền tảng với Guard Clauses phẳng (hạn chế if-else lồng nhau)."""
     plat = platform.upper()
@@ -152,6 +172,7 @@ def _execute_deep_crawl(
                 processing_status=ProcessingStatus.DEEP_CRAWLING,
                 decision=Decision.AUTO_ACCEPT_KOC,
                 primary_type="KOC",
+                trigger_source=trigger_source,
                 reason_codes=["REFRESH_EXISTING_CREATOR"],
             )
         )
@@ -161,6 +182,8 @@ def _execute_deep_crawl(
             username=clean_user,
             status=ProcessingStatus.DEEP_CRAWLING,
         )
+
+    staging_repo.set_trigger_source(plat, clean_user, trigger_source)
 
     try:
         result = crawl_fn(clean_user)
@@ -268,18 +291,18 @@ def _execute_deep_crawl(
 
 
 @app.task(bind=True, max_retries=3, queue="deep_crawl_queue")
-def process_tiktok_profile(self, username: str, is_refresh: bool = False) -> Optional[dict]:
-    return _execute_deep_crawl(self, "TIKTOK", username, _crawl_tiktok_profile_sync, is_refresh, 180)
+def process_tiktok_profile(self, username: str, is_refresh: bool = False, trigger_source: str = "unknown") -> Optional[dict]:
+    return _execute_deep_crawl(self, "TIKTOK", username, _crawl_tiktok_profile_sync, is_refresh, 180, trigger_source)
 
 
 @app.task(bind=True, max_retries=3, queue="deep_crawl_queue")
-def process_facebook_profile(self, username: str, is_refresh: bool = False) -> Optional[dict]:
-    return _execute_deep_crawl(self, "FACEBOOK", username, _crawl_facebook_profile_sync, is_refresh, 10)
+def process_facebook_profile(self, username: str, is_refresh: bool = False, trigger_source: str = "unknown") -> Optional[dict]:
+    return _execute_deep_crawl(self, "FACEBOOK", username, _crawl_facebook_profile_sync, is_refresh, 10, trigger_source)
 
 
 @app.task(bind=True, max_retries=3, queue="deep_crawl_queue")
-def process_instagram_profile(self, username: str, is_refresh: bool = False) -> Optional[dict]:
-    return _execute_deep_crawl(self, "INSTAGRAM", username, _crawl_instagram_profile_sync, is_refresh, 10)
+def process_instagram_profile(self, username: str, is_refresh: bool = False, trigger_source: str = "unknown") -> Optional[dict]:
+    return _execute_deep_crawl(self, "INSTAGRAM", username, _crawl_instagram_profile_sync, is_refresh, 10, trigger_source)
 
 
 @app.task(bind=True)
@@ -346,6 +369,7 @@ def weekly_discover_new_creators_task(
     max_new_kocs: int = 30,
     keywords: Optional[list[str]] = None,
     platform: str = "ALL",
+    trigger_source: str = "unknown",
 ) -> dict:
     """
     Task chạy định kỳ trên Celery Beat hoặc do Manager kích hoạt:
@@ -410,7 +434,7 @@ def weekly_discover_new_creators_task(
                 logger.debug(f"[WEEKLY DISCOVERY] Bỏ qua KOC CŨ: {cand_platform} @{clean_user} (đã có trong DB)")
                 continue
 
-            preflight_candidate_task.delay(cand_platform, clean_user)
+            preflight_candidate_task.delay(cand_platform, clean_user, trigger_source=trigger_source)
             new_enqueued += 1
             logger.info(
                 f"[WEEKLY DISCOVERY ENQUEUE] Đã phát hiện và đưa KOC MỚI ({cand_platform}) @{clean_user} "
@@ -473,7 +497,7 @@ def _fetch_stale_targets_from_pg(limit: int) -> list[dict]:
 
 
 @app.task(bind=True, queue="default")
-def auto_refresh_creators_in_db_task(self, limit: int = 25) -> dict:
+def auto_refresh_creators_in_db_task(self, limit: int = 25, trigger_source: str = "unknown") -> dict:
     """
     Task chạy định kỳ tự động:
     - Lấy danh sách các Creator cũ ĐÃ CÓ TRONG DATABASE có ngày cập nhật cũ nhất.
@@ -506,7 +530,7 @@ def auto_refresh_creators_in_db_task(self, limit: int = 25) -> dict:
                 continue
 
             # Đẩy trực tiếp vào Deep Crawl với is_refresh=True để tiết kiệm 50% thời gian queue
-            task_fn.apply_async(args=[uname, True], queue="deep_crawl_queue")
+            task_fn.apply_async(args=[uname, True], kwargs={"trigger_source": trigger_source}, queue="deep_crawl_queue")
             enqueued_count += 1
             logger.info(
                 f"[AUTO REFRESH DB ENQUEUE] Đã xếp hàng Deep Crawl làm mới ({enqueued_count}/{len(targets)}): {plat} @{uname}"

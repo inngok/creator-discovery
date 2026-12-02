@@ -25,15 +25,15 @@ def crawl_and_sync_creator_sync(platform: str, username: str, creator_id: Option
         )
 
         if plat == "TIKTOK":
-            task = process_tiktok_profile.delay(clean_user, is_refresh=True)
+            task = process_tiktok_profile.delay(clean_user, is_refresh=True, trigger_source="workflow")
             logger.info(f"[SHORTLIST CRAWLER] Đã enqueue Celery Deep Crawl task {task.id} cho @{clean_user}")
             return {"mode": "CELERY", "status": "QUEUED", "task_id": task.id, "platform": plat, "username": clean_user}
         elif plat == "FACEBOOK":
-            task = process_facebook_profile.delay(clean_user, is_refresh=True)
+            task = process_facebook_profile.delay(clean_user, is_refresh=True, trigger_source="workflow")
             logger.info(f"[SHORTLIST CRAWLER] Đã enqueue Celery Deep Crawl task {task.id} cho FB {clean_user}")
             return {"mode": "CELERY", "status": "QUEUED", "task_id": task.id, "platform": plat, "username": clean_user}
         elif plat == "INSTAGRAM":
-            task = process_instagram_profile.delay(clean_user, is_refresh=True)
+            task = process_instagram_profile.delay(clean_user, is_refresh=True, trigger_source="workflow")
             logger.info(f"[SHORTLIST CRAWLER] Đã enqueue Celery Deep Crawl task {task.id} cho IG @{clean_user}")
             return {"mode": "CELERY", "status": "QUEUED", "task_id": task.id, "platform": plat, "username": clean_user}
     except Exception as celery_err:

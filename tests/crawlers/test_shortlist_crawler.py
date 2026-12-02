@@ -95,7 +95,7 @@ class TestShortlistCrawlService(unittest.TestCase):
         self.assertEqual(result["status"], "QUEUED")
         self.assertEqual(result["task_id"], "task-mock-id-123")
         self.assertEqual(result["username"], "celery_test")
-        mock_delay.assert_called_once_with("celery_test", is_refresh=True)
+        mock_delay.assert_called_once_with("celery_test", is_refresh=True, trigger_source="workflow")
 
     @patch("app.workers.tasks.process_tiktok_profile.delay", side_effect=Exception("Redis connection refused"))
     @patch("app.crawlers.tiktok_crawler._crawl_tiktok_profile_sync")

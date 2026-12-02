@@ -123,11 +123,11 @@ async def process_candidate_review_action(candidate_id: str, req: ReviewActionRe
 
         # 🚀 Tự động kích hoạt Deep Crawl Task
         if platform_upper == "TIKTOK":
-            task = process_tiktok_profile.delay(clean_user)
+            task = process_tiktok_profile.delay(clean_user, trigger_source="manual")
         elif platform_upper == "FACEBOOK":
-            task = process_facebook_profile.delay(clean_user)
+            task = process_facebook_profile.delay(clean_user, trigger_source="manual")
         elif platform_upper == "INSTAGRAM":
-            task = process_instagram_profile.delay(clean_user)
+            task = process_instagram_profile.delay(clean_user, trigger_source="manual")
         else:
             task = None
 

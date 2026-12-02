@@ -77,7 +77,8 @@ def clean_username_from_input(val: str, platform: str = "TIKTOK") -> str:
 
 
 def crawl_single_koc_live(username_or_url: str, platform: str = "TIKTOK",
-                          verified_snapshot: dict | None = None) -> dict[str, Any]:
+                          verified_snapshot: dict | None = None,
+                          trigger_source: str = "manual") -> dict[str, Any]:
     """
     Cào trực tiếp 1 KOC trong thời gian thực (TikTok, Facebook, Instagram):
     - Điều phối qua live_fetcher_service để lấy dữ liệu hồ sơ và bài đăng.
@@ -178,6 +179,7 @@ def crawl_single_koc_live(username_or_url: str, platform: str = "TIKTOK",
         processing_status=ProcessingStatus.PREFLIGHT_DONE,
         decision=decision_result.decision,
         primary_type=decision_result.primary_type,
+        trigger_source=trigger_source,
         reason_codes=decision_result.reason_codes,
         matched_signals=decision_result.matched_signals,
         evidence_summary=decision_result.evidence,

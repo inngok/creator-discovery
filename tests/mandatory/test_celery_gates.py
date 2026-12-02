@@ -129,7 +129,7 @@ class TestCeleryGatesAndPipeline(unittest.TestCase):
         # 2. Kích hoạt đúng 1 tác vụ Deep Crawl vào hàng đợi deep_crawl_queue
         self.assertEqual(mock_deep_crawl_apply.call_count, 1)
         mock_deep_crawl_apply.assert_called_with(
-            args=[username], queue="deep_crawl_queue"
+            args=[username], kwargs={"trigger_source": "unknown"}, queue="deep_crawl_queue"
         )
 
         # 3. Trạng thái staging được cập nhật thành DEEP_CRAWL_QUEUED
@@ -236,7 +236,7 @@ class TestCeleryGatesAndPipeline(unittest.TestCase):
         self.assertEqual(result["decision"], Decision.AUTO_ACCEPT_KOC.value)
         self.assertEqual(result["primary_type"], "KOC")
         mock_deep_crawl_apply.assert_called_once_with(
-            args=[username], queue="deep_crawl_queue"
+            args=[username], kwargs={"trigger_source": "unknown"}, queue="deep_crawl_queue"
         )
 
     @patch("app.api.routers.crawl_router.is_redis_available", return_value=True)
@@ -254,7 +254,7 @@ class TestCeleryGatesAndPipeline(unittest.TestCase):
         res = asyncio.run(enqueue_candidate(req))
         self.assertEqual(res["status"], "success")
         self.assertEqual(res["mode"], "PREFLIGHT_GATE")
-        mock_preflight_delay.assert_called_once_with("TIKTOK", "creator_user_1")
+        mock_preflight_delay.assert_called_once_with("TIKTOK", "creator_user_1", trigger_source="manual")
         mock_deep_delay.assert_not_called()
 
     @patch("app.api.routers.crawl_router.is_redis_available", return_value=True)
@@ -281,7 +281,7 @@ class TestCeleryGatesAndPipeline(unittest.TestCase):
         res = asyncio.run(enqueue_candidate(req))
         self.assertEqual(res["status"], "success")
         self.assertEqual(res["mode"], "FORCE_DEEP_CRAWL")
-        mock_deep_delay.assert_called_once_with("creator_user_2", is_refresh=True)
+        mock_deep_delay.assert_called_once_with("creator_user_2", is_refresh=True, trigger_source="manual")
         mock_preflight_delay.assert_not_called()
 
     @patch("app.workers.tasks.process_tiktok_profile.apply_async")
@@ -299,7 +299,7 @@ class TestCeleryGatesAndPipeline(unittest.TestCase):
 
         preflight_candidate_task.run(platform="TIKTOK", username=username, is_refresh=True)
         mock_deep_crawl_apply.assert_called_once_with(
-            args=[username, True], queue="deep_crawl_queue"
+            args=[username, True], kwargs={"trigger_source": "unknown"}, queue="deep_crawl_queue"
         )
 
     @patch("app.workers.tasks.preflight_candidate_task.delay")
@@ -314,7 +314,9 @@ class TestCeleryGatesAndPipeline(unittest.TestCase):
         ]
         mock_fb_search.side_effect = RuntimeError("Facebook login required")
 
-        with patch.object(staging_repo, "get_candidate", return_value=None):
+        with patch.object(staging_repo, "get_candidate", return_value=None), patch(
+            "app.crawlers.discovery_crawler.search_new_instagram_candidates", return_value=[]
+        ):
             summary = weekly_discover_new_creators_task.run(
                 max_new_kocs=5, keywords=["review mỹ phẩm"], platform="ALL"
             )
@@ -322,7 +324,7 @@ class TestCeleryGatesAndPipeline(unittest.TestCase):
         self.assertEqual(summary["status"], "COMPLETED")
         self.assertEqual(summary["new_kocs_enqueued"], 1)
         self.assertIn("FACEBOOK", summary["platform_errors"])
-        mock_preflight_delay.assert_called_once_with("TIKTOK", "brand_new_tiktok_koc_2026")
+        mock_preflight_delay.assert_called_once_with("TIKTOK", "brand_new_tiktok_koc_2026", trigger_source="unknown")
 
     @patch("app.workers.tasks.process_tiktok_profile.apply_async")
     @patch("app.workers.tasks._fetch_stale_targets_from_pg")
@@ -337,7 +339,7 @@ class TestCeleryGatesAndPipeline(unittest.TestCase):
         self.assertEqual(summary["status"], "COMPLETED")
         self.assertEqual(summary["enqueued_count"], 1)
         mock_deep_apply.assert_called_once_with(
-            args=["stale_koc_for_refresh", True], queue="deep_crawl_queue"
+            args=["stale_koc_for_refresh", True], kwargs={"trigger_source": "unknown"}, queue="deep_crawl_queue"
         )
 
 

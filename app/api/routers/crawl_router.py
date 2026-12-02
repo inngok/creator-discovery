@@ -85,7 +85,7 @@ def _dispatch_enqueue(platform: str, username: str, force_deep_crawl: bool = Fal
     if is_redis_available():
         try:
             if force_deep_crawl:
-                task = task_fn.delay(clean_user, is_refresh=True)
+                task = task_fn.delay(clean_user, is_refresh=True, trigger_source="manual")
                 return {
                     "status": "success",
                     "platform": plat,
@@ -95,7 +95,7 @@ def _dispatch_enqueue(platform: str, username: str, force_deep_crawl: bool = Fal
                     "message": f"Đã ép buộc đưa {clean_user} ({plat}) vào hàng đợi Deep Crawl (is_refresh=True).",
                 }
 
-            task = preflight_candidate_task.delay(plat, clean_user)
+            task = preflight_candidate_task.delay(plat, clean_user, trigger_source="manual")
             return {
                 "status": "success",
                 "platform": plat,
@@ -192,6 +192,56 @@ def require_refresh_service_key(x_service_key: Optional[str] = Header(default=No
         raise HTTPException(status_code=403, detail="Backend service authentication required")
 
 
+class DiscoveryRefreshRequest(BaseModel):
+    platform: str
+    username: str = Field(min_length=1, max_length=500)
+    expected_external_id: str = Field(min_length=1, max_length=200)
+    inactive_days: int = Field(default=90, ge=1, le=3650)
+
+
+@router.post("/discovery-refresh", dependencies=[Depends(require_refresh_service_key)])
+async def refresh_discovery_candidate(request: DiscoveryRefreshRequest) -> dict:
+    from app.services.discovery_refresh_service import refresh_discovery_creator
+    if request.platform.upper() not in DEEP_CRAWL_TASKS:
+        raise HTTPException(status_code=400, detail="Unsupported discovery platform")
+    return await asyncio.to_thread(refresh_discovery_creator, request.platform,
+                                   request.username, request.expected_external_id, request.inactive_days)
+
+
+class DiscoveryRefreshTarget(DiscoveryRefreshRequest):
+    creator_id: str = Field(min_length=1, max_length=40)
+
+
+class DiscoveryRefreshJobRequest(BaseModel):
+    targets: list[DiscoveryRefreshTarget] = Field(max_length=50)
+
+
+@router.post("/discovery-refresh/jobs", dependencies=[Depends(require_refresh_service_key)])
+async def start_discovery_refresh_job(request: DiscoveryRefreshJobRequest) -> dict:
+    if not is_redis_available():
+        raise HTTPException(status_code=503, detail="Discovery refresh queue is unavailable")
+    from app.workers.tasks import discovery_refresh_job
+    task = discovery_refresh_job.delay([target.model_dump() for target in request.targets])
+    return {"taskId": task.id, "status": "QUEUED"}
+
+
+@router.get("/discovery-refresh/jobs/{task_id}", dependencies=[Depends(require_refresh_service_key)])
+async def get_discovery_refresh_job(task_id: str) -> dict:
+    import uuid
+    try:
+        uuid.UUID(task_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid discovery task ID")
+    from app.workers.celery_app import app as celery_app
+    task = celery_app.AsyncResult(task_id)
+    if task.state == "SUCCESS":
+        return {"status": "COMPLETED", "result": task.result}
+    if task.state in {"FAILURE", "REVOKED"}:
+        return {"status": "FAILED"}
+    info = task.info if isinstance(task.info, dict) else {}
+    return {"status": "RUNNING", "processed": info.get("processed", 0), "total": info.get("total", 0)}
+
+
 @router.post("/shortlist-trigger", summary="Cập nhật dữ liệu theo yêu cầu đã kiểm tra quota ở backend",
              dependencies=[Depends(require_refresh_service_key)])
 async def trigger_shortlist_crawl(request: ShortlistTriggerRequest) -> dict:
@@ -237,7 +287,7 @@ async def trigger_weekly_discovery(req: Optional[TriggerWeeklyDiscoveryRequest] 
             from app.workers.tasks import weekly_discover_new_creators_task
 
             task = weekly_discover_new_creators_task.delay(
-                max_new_kocs=max_kocs, keywords=kw, platform=plat
+                max_new_kocs=max_kocs, keywords=kw, platform=plat, trigger_source="manual"
             )
             return {
                 "status": "QUEUED",
@@ -266,7 +316,7 @@ async def trigger_db_refresh(limit: int = 25) -> dict:
         try:
             from app.workers.tasks import auto_refresh_creators_in_db_task
 
-            task = auto_refresh_creators_in_db_task.delay(limit=limit)
+            task = auto_refresh_creators_in_db_task.delay(limit=limit, trigger_source="manual")
             return {
                 "status": "QUEUED",
                 "message": f"Đã kích hoạt luồng cào làm mới KOC cũ trong DB! Task ID: {task.id}",

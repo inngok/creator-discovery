@@ -39,7 +39,9 @@ def vietnam_market_evidence(profile, posts):
         reasons.append("DECLARED_VIETNAM")
     if has_country or bio_country or (city and (_vietnamese(bio) or vietnamese_posts >= 2)):
         reasons.append("PROFILE_VIETNAM_LOCATION")
-    if _vietnamese(bio) and vietnamese_posts >= 2:
-        reasons.append("VIETNAMESE_BIO_AND_REPEATED_CONTENT")
+    # Repeated original Vietnamese captions remain evidence when a profile bio
+    # is empty or only contains business contact information.
+    if vietnamese_posts >= 2:
+        reasons.append("REPEATED_VIETNAMESE_CONTENT")
     return {"matches": bool(reasons), "market": "VN" if reasons else "UNKNOWN",
             "reasons": reasons or ["INSUFFICIENT_VIETNAM_EVIDENCE"], "vietnamese_posts": vietnamese_posts}

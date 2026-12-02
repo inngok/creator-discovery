@@ -122,6 +122,7 @@ class JavaMapper:
             "engagementRateViews": _percent_to_ratio(result.engagement_rate_views),
             "niche": niche,
             "contentSummary": content_summary,
+            "bio": result.creator.bio,
             "contact": getattr(result.creator, "publicEmail", None) or "",
             "category": category,
             "freshnessStatus": "FRESH",

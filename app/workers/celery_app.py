@@ -64,6 +64,7 @@ app.conf.beat_schedule = {
             hour=3, minute=0
         ),
         "args": (100,),  # Tìm tối đa 100 KOC mới mỗi ngày
+        "kwargs": {"trigger_source": "scheduled"},
     },
     # 3. Tự động cào lại (refresh) KOC CŨ ĐÃ CÓ TRONG DB hàng ngày lúc 4h sáng (100 KOC cũ nhất xoay vòng)
     "daily-refresh-existing-kocs-in-db": {
@@ -72,6 +73,7 @@ app.conf.beat_schedule = {
             hour=4, minute=0
         ),
         "args": (100,),  # Cào làm mới 100 KOC cũ nhất mỗi ngày xoay vòng theo chu kỳ
+        "kwargs": {"trigger_source": "scheduled"},
     },
 }
 

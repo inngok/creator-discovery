@@ -82,7 +82,7 @@ def build_discovery_rejection_result(
         "video_count": int(prof.get("video_count") or len(raw_posts) or 0),
         "bio": prof.get("bio") or candidate.get("bio_snippet") or "",
         "is_verified": bool(prof.get("is_verified", False)),
-        "decision": "AUTO_REJECT",
+        "decision": "NEEDS_MANAGER_REVIEW" if "INSUFFICIENT_VIETNAM_EVIDENCE" in reason_codes else "AUTO_REJECT",
         "primary_type": primary_type or creator_check.get("primary_type") or "UNKNOWN",
         "reason_codes": list(dict.fromkeys(reason_codes)),
         "database_synced": False,

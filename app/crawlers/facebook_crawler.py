@@ -196,7 +196,7 @@ def extract_facebook_posts(soup: BeautifulSoup, clean_slug: str, max_posts: int 
     return recent_posts
 
 
-def _crawl_facebook_profile_sync(username: str) -> Optional[IngestPayload]:
+def _crawl_facebook_profile_sync(username: str, *, metrics_only: bool = False) -> Optional[IngestPayload]:
     clean_slug = clean_facebook_username(username)
     if not clean_slug:
         return None
@@ -253,7 +253,7 @@ def _crawl_facebook_profile_sync(username: str) -> Optional[IngestPayload]:
             followers = extract_facebook_followers(raw_bio, page_text)
 
             # Fallback sang m.facebook.com nếu trang desktop bị chặn hoặc không bóc được followers
-            if followers == 0 or "login" in page.url.lower():
+            if (not metrics_only and followers == 0) or "login" in page.url.lower():
                 logger.info(f"[Facebook Crawler] Fallback mở mobile URL: https://m.facebook.com/{clean_slug}")
                 m_url = f"https://m.facebook.com/profile.php?id={clean_slug}" if clean_slug.isdigit() else f"https://m.facebook.com/{clean_slug}"
                 try:
@@ -295,23 +295,29 @@ def _crawl_facebook_profile_sync(username: str) -> Optional[IngestPayload]:
             public_phone = phone_match.group(0) if phone_match else None
 
             # 4. Bóc tách bài viết gần nhất qua hàm modular
-            recent_posts = extract_facebook_posts(soup, clean_slug, max_posts=8)
-            from app.crawlers.meta_public_data import facebook_structured_posts, fetch_facebook_public_html
-            structured_posts = facebook_structured_posts(soup, clean_slug)
+            recent_posts = [] if metrics_only else extract_facebook_posts(soup, clean_slug, max_posts=8)
+            from app.crawlers.meta_public_data import facebook_plugin, facebook_structured_posts, fetch_facebook_public_html
+            profile_id = soup.find("meta", property="fb:profile_id")
+            identity_observed = bool(profile_id and profile_id.get("content") == clean_slug)
+            structured_posts = facebook_structured_posts(soup, clean_slug, metrics_only=metrics_only)
             if len(structured_posts) < 3:
                 try:
                     public_soup = fetch_facebook_public_html(clean_slug)
                     if public_soup is not None:
+                        identity_observed |= str(facebook_plugin(public_soup).get("pageID", "")) == clean_slug
                         structured_posts = list({p.platformPostId: p for p in [
-                            *structured_posts, *facebook_structured_posts(public_soup, clean_slug)]}.values())
+                            *structured_posts, *facebook_structured_posts(
+                                public_soup, clean_slug, metrics_only=metrics_only)]}.values())
                 except Exception as error:
                     logger.warning("[Facebook Crawler] Public HTML unavailable: %s", type(error).__name__)
             if structured_posts:
                 recent_posts = structured_posts[:12]
-            if not recent_posts and "m_soup" in locals():
+            if not metrics_only and not recent_posts and "m_soup" in locals():
                 recent_posts = extract_facebook_posts(m_soup, clean_slug, max_posts=8)
 
-            if followers == 0 and not recent_posts:
+            if metrics_only and not (identity_observed or structured_posts):
+                return None
+            if not metrics_only and followers == 0 and not recent_posts:
                 logger.warning("[Facebook Crawler] No follower or post evidence; refusing an empty profile.")
                 return None
 

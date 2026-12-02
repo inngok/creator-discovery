@@ -88,6 +88,8 @@ def fetch_tiktok_ssr_raw_data(
     username: str,
     max_posts: int | None = None,
     max_scrolls: int | None = None,
+    *,
+    anonymous: bool = False,
 ) -> dict | None:
     """
     Lightweight SSR Fetcher chung cho TikTok:
@@ -111,7 +113,11 @@ def fetch_tiktok_ssr_raw_data(
     captured_ids: set[str] = set()
 
     with sync_playwright() as p:
-        context, _ = _init_playwright_context(p)
+        if anonymous:
+            from app.crawlers.public_browser import create_public_context
+            context = create_public_context(p, "TIKTOK")
+        else:
+            context, _ = _init_playwright_context(p)
         page = context.new_page()
         stealth = Stealth()
         stealth.apply_stealth_sync(page)
@@ -195,7 +201,7 @@ def fetch_tiktok_ssr_raw_data(
     if not isinstance(root_posts, list):
         root_posts = []
     dom_posts = []
-    if len(captured_posts) < target_posts:
+    if not anonymous and len(captured_posts) < target_posts:
         for a in soup.select("a[href*='/video/'], a[href*='/photo/']"):
             if len(captured_posts) + len(dom_posts) >= target_posts:
                 break

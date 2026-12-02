@@ -2,7 +2,7 @@
 from app.core.models import Post
 
 
-def extract_owned_media(payload: dict, username: str, max_posts: int = 12) -> list[Post]:
+def extract_owned_media(payload: dict, username: str, max_posts: int = 12, *, videos_only: bool = False) -> list[Post]:
     posts = {}
     expected = username.lstrip("@").casefold()
 
@@ -18,6 +18,14 @@ def extract_owned_media(payload: dict, username: str, max_posts: int = 12) -> li
             scope = (owner_name or value.get("username") or inherited_owner).casefold()
             code = value.get("shortcode") or value.get("code")
             if code and scope == expected and any(k in value for k in ("taken_at", "taken_at_timestamp", "media_type", "__typename")):
+                views = value.get("play_count")
+                if views is None:
+                    views = value.get("video_view_count")
+                if videos_only and not (value.get("media_type") in (2, "VIDEO")
+                    or value.get("is_video") is True or value.get("__typename") == "GraphVideo"):
+                    return
+                if videos_only and (type(views) is not int or views < 0):
+                    views = None
                 caption = value.get("caption")
                 if isinstance(caption, dict):
                     caption = caption.get("text", "")
@@ -32,7 +40,7 @@ def extract_owned_media(payload: dict, username: str, max_posts: int = 12) -> li
                 posts[str(code)] = Post(platformPostId=str(code), postUrl=f"https://www.instagram.com/p/{code}/",
                     caption=caption, likes=metric("like_count", "edge_media_preview_like"),
                     comments=metric("comment_count", "edge_media_to_comment"),
-                    views=value.get("play_count", value.get("video_view_count")), shares=None,
+                    views=views, shares=None,
                     postedAt=value.get("taken_at", value.get("taken_at_timestamp")))
                 return
             for key, child in value.items():

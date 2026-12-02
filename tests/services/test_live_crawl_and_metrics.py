@@ -8,6 +8,50 @@ class TestLiveCrawlAndMetrics(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
 
+    @patch.dict("os.environ", {"DB_NORMALIZATION_API_KEY": "test-key"})
+    @patch("app.api.routers.crawl_router.crawl_single_koc_live")
+    @patch("app.services.linked_channel_metrics.fetch_raw_creator_profile")
+    def test_linked_channel_metrics_require_service_key_and_skip_live_ingestion(self, fetch, legacy_crawl):
+        body = {"profile_url": "demo", "platform": "TIKTOK", "expected_external_id": "123"}
+        url = "/api/v1/crawl/test-scrape"
+        denied = self.client.post(url, json=body)
+        self.assertEqual(denied.status_code, 403)
+        fetch.assert_not_called()
+        fetch.return_value = (
+            {"author_id": "123", "followers": 0},
+            [
+                {"platformPostId": "1", "views": 100, "postedAt": "2026-11-25T00:00:00Z"},
+                {"platformPostId": "2", "views": None, "postedAt": "2026-12-03T00:00:00Z"},
+                *[{"platformPostId": str(day), "views": 0, "postedAt": f"2026-12-0{day}T00:00:00Z"}
+                  for day in range(3, 8)],
+            ],
+            None,
+        )
+        result = self.client.post(url, json=body, headers={"X-Service-Key": "test-key"})
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json(), {
+            "status": "success", "platform": "TIKTOK", "author_id": "123",
+            "followers": 0, "avgViews": 0.0, "videoCount": 5,
+        })
+        self.assertTrue(fetch.call_args.kwargs["metrics_only"])
+        legacy_crawl.assert_not_called()
+
+    @patch.dict("os.environ", {"DB_NORMALIZATION_API_KEY": "test-key"})
+    @patch("app.services.linked_channel_metrics.fetch_raw_creator_profile")
+    def test_linked_facebook_returns_no_data_and_rejects_wrong_page(self, fetch):
+        body = {"profile_url": "123", "platform": "FACEBOOK", "expected_external_id": "123"}
+        url = "/api/v1/crawl/test-scrape"
+        headers = {"X-Service-Key": "test-key"}
+        fetch.return_value = ({"author_id": "123", "followers": 20},
+                              [{"platformPostId": "1", "views": None}], None)
+        result = self.client.post(url, json=body, headers=headers)
+        self.assertEqual(result.status_code, 200)
+        self.assertIsNone(result.json()["avgViews"])
+        self.assertEqual(result.json()["videoCount"], 0)
+        self.assertIsNone(result.json()["followers"])
+        fetch.return_value = ({"author_id": "999"}, [], None)
+        self.assertEqual(self.client.post(url, json=body, headers=headers).status_code, 409)
+
     def test_get_metrics(self):
         res = self.client.get("/api/v1/monitor/metrics")
         self.assertEqual(res.status_code, 200)

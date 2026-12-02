@@ -17,6 +17,8 @@ def fetch_raw_creator_profile(
     clean_user: str,
     platform_upper: str,
     start_time: float,
+    *,
+    metrics_only: bool = False,
 ) -> tuple[dict[str, Any] | None, list[dict[str, Any]], dict[str, Any] | None]:
     """
     Bóc tách thông tin hồ sơ và danh sách bài đăng gần nhất theo từng nền tảng:
@@ -30,7 +32,7 @@ def fetch_raw_creator_profile(
     if platform_upper == "FACEBOOK":
         from app.crawlers.facebook_crawler import _crawl_facebook_profile_sync
 
-        fb_payload = _crawl_facebook_profile_sync(clean_user)
+        fb_payload = _crawl_facebook_profile_sync(clean_user, metrics_only=True) if metrics_only else _crawl_facebook_profile_sync(clean_user)
         latency_ms = (time.time() - start_time) * 1000
         if not fb_payload or not fb_payload.creator:
             metrics_tracker.record_request(
@@ -70,7 +72,7 @@ def fetch_raw_creator_profile(
                 "platformPostId": p.platformPostId,
                 "postUrl": p.postUrl,
                 "caption": p.caption,
-                "views": p.views or 0,
+                "views": p.views if metrics_only else p.views or 0,
                 "likes": p.likes or 0,
                 "comments": p.comments or 0,
                 "shares": p.shares or 0,
@@ -84,7 +86,7 @@ def fetch_raw_creator_profile(
     elif platform_upper == "INSTAGRAM":
         from app.crawlers.instagram_crawler import _crawl_instagram_profile_sync
 
-        ig_payload = _crawl_instagram_profile_sync(clean_user)
+        ig_payload = _crawl_instagram_profile_sync(clean_user, metrics_only=True) if metrics_only else _crawl_instagram_profile_sync(clean_user)
         latency_ms = (time.time() - start_time) * 1000
         if not ig_payload or not ig_payload.creator:
             metrics_tracker.record_request(
@@ -124,7 +126,7 @@ def fetch_raw_creator_profile(
                 "platformPostId": p.platformPostId,
                 "postUrl": p.postUrl,
                 "caption": p.caption,
-                "views": p.views or 0,
+                "views": p.views if metrics_only else p.views or 0,
                 "likes": p.likes or 0,
                 "comments": p.comments or 0,
                 "shares": p.shares or 0,
@@ -137,7 +139,10 @@ def fetch_raw_creator_profile(
 
     else:
         # Mặc định TIKTOK: Bóc Live SSR
-        ssr_data = fetch_tiktok_ssr_raw_data(clean_user)
+        ssr_data = (
+            fetch_tiktok_ssr_raw_data(clean_user, max_posts=12, max_scrolls=2, anonymous=True)
+            if metrics_only else fetch_tiktok_ssr_raw_data(clean_user)
+        )
         latency_ms = (time.time() - start_time) * 1000
 
         if not ssr_data:
@@ -198,7 +203,7 @@ def fetch_raw_creator_profile(
             "author_id": str(user_info.get("id", "")),
             "unique_id": unique_id,
             "display_name": user_info.get("nickname", unique_id),
-            "followers": int(stats_module.get("followerCount", 0)),
+            "followers": stats_module.get("followerCount") if metrics_only else int(stats_module.get("followerCount", 0)),
             "following": int(stats_module.get("followingCount", 0)),
             "heart_count": int(stats_module.get("heartCount", 0)),
             "video_count": int(stats_module.get("videoCount", 0)),
@@ -227,6 +232,12 @@ def fetch_raw_creator_profile(
             desc = item.get("desc", "")
             pstats = item.get("stats", {}) or {}
             video_obj = item.get("video", {}) or {}
+            if metrics_only:
+                author = item.get("author") or {}
+                author_id = author.get("id") if isinstance(author, dict) else None
+                if (not video_obj or item.get("imagePost")
+                        or author_id and str(author_id) != profile_dict["author_id"]):
+                    continue
             cover_url = video_obj.get("cover") or video_obj.get("originCover") or ""
             create_time = item.get("createTime")
             posted_at = normalize_post_date(create_time)
@@ -236,7 +247,7 @@ def fetch_raw_creator_profile(
                 "platformPostId": pid,
                 "postUrl": f"https://www.tiktok.com/@{unique_id}/video/{pid}",
                 "caption": desc,
-                "views": int(pstats.get("playCount", 0) or 0),
+                "views": pstats.get("playCount") if metrics_only else int(pstats.get("playCount", 0) or 0),
                 "likes": int(pstats.get("diggCount", 0) or 0),
                 "comments": int(pstats.get("commentCount", 0) or 0),
                 "shares": int(pstats.get("shareCount", 0) or 0),

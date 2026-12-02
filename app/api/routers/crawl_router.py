@@ -387,6 +387,7 @@ from app.core.crawl_progress import (
 class TestScrapeRequest(BaseModel):
     profile_url: str = Field(..., description="URL kênh hoặc @username (VD: https://www.tiktok.com/@schannelvn hoặc schannelvn)")
     platform: str = Field(default="TIKTOK", description="Nền tảng: TIKTOK, FACEBOOK, INSTAGRAM")
+    expected_external_id: str | None = Field(default=None, pattern=r"^[0-9]{1,255}$")
 
 
 class BatchCrawlRequest(BaseModel):
@@ -428,11 +429,17 @@ async def collect_profile_endpoint(req: CollectProfileRequest) -> dict:
     summary="Cào thử nghiệm 1 KOC thời gian thực (Test Scrape)",
     description="Nhận URL/username bất kỳ, cào trực tiếp Profile + 10 clip thật và trả về kết quả ngay lập tức.",
 )
-async def test_scrape_koc(req: TestScrapeRequest) -> dict:
+async def test_scrape_koc(req: TestScrapeRequest, x_service_key: Optional[str] = Header(default=None)) -> dict:
     url_or_user = req.profile_url.strip()
     if not url_or_user:
         raise HTTPException(status_code=400, detail="Vui lòng cung cấp URL kênh hoặc username")
 
+    if req.expected_external_id is not None:
+        require_refresh_service_key(x_service_key)
+        from app.services.linked_channel_metrics import crawl_linked_channel_metrics
+        return await asyncio.to_thread(
+            crawl_linked_channel_metrics, url_or_user, req.platform, req.expected_external_id
+        )
     result = await asyncio.to_thread(crawl_single_koc_live, url_or_user, req.platform)
     if result.get("status") == "error":
         raise HTTPException(status_code=400, detail=result.get("error", "Lỗi khi cào dữ liệu"))

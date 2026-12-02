@@ -26,6 +26,19 @@ class MetaPublicDataTest(unittest.TestCase):
         data = [{"username": "requested", "follower_count": 12345, "pk": "77"}, {"username": "other", "follower_count": 999999}]
         self.assertEqual(instagram_profile(self.soup(data), "requested")["pk"], "77")
 
+    def test_linked_facebook_counts_owned_video_plays_including_zero(self):
+        base = {"creation_time": 1700000000, "actors": [{"id": "77"}]}
+        data = [
+            {**base, "post_id": "1", "media": {"__typename": "Photo", "video_view_count": 100}},
+            {**base, "post_id": "2", "media": {"__typename": "Video", "id": "22", "play_count": 0}},
+            {**base, "post_id": "3", "media": {"__typename": "Video", "id": "33", "video_view_count": 25}},
+            {**base, "post_id": "4", "actors": [{"id": "99"}],
+             "media": {"__typename": "Video", "id": "44", "play_count": 300}},
+        ]
+        posts = facebook_structured_posts(self.soup(data), "77", metrics_only=True)
+        self.assertEqual([(post.platformPostId, post.views) for post in posts],
+                         [("1", None), ("2", 0), ("3", 25)])
+
     def test_page_plugin_json_is_parsed_without_running_javascript(self):
         payload = {"props": {"pageID": "77", "timelinePosts": [{"message": "Original", "reactionCount": 3}]}}
         soup = BeautifulSoup('<script>requireLazy([],function(){s.handle(' + json.dumps(payload) + ');});</script>', 'html.parser')

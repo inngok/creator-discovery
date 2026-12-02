@@ -51,11 +51,13 @@ def facebook_plugin(soup):
     return {}
 
 
-def facebook_structured_posts(soup, username, max_posts=12):
+def facebook_structured_posts(soup, username, max_posts=12, *, metrics_only=False):
     """Only timeline units from the requested actor; prune comments/shared stories."""
     posts = {}
     expected = username.lstrip("@").casefold()
     excluded = {"attached_story", "interesting_top_level_comments", "comments", "top_reactions"}
+    if metrics_only:
+        excluded |= {"related_videos", "related_media", "recommendations", "suggested_videos"}
 
     def scoped_nodes(value):
         if isinstance(value, dict):
@@ -74,7 +76,7 @@ def facebook_structured_posts(soup, username, max_posts=12):
             actors = value.get("actors") or []
             owns = any(isinstance(actor, dict) and (
                 str(actor.get("id", "")).casefold() == expected or
-                urlsplit(actor.get("url") or "").path.strip("/").casefold() == expected)
+                (not metrics_only and urlsplit(actor.get("url") or "").path.strip("/").casefold() == expected))
                 for actor in actors)
             if value.get("post_id") and value.get("creation_time") and owns:
                 caption = ""
@@ -89,14 +91,23 @@ def facebook_structured_posts(soup, username, max_posts=12):
                     if isinstance(message, dict) and isinstance(message.get("text"), str) and not caption:
                         caption = message["text"]
                     for key, target in keys.items():
+                        if metrics_only and target == "views" and not (
+                            (node.get("__typename") == "Video" and str(node.get("id", "")).isdigit())
+                            or str(node.get("video_id", "")).isdigit()
+                        ):
+                            continue
                         raw = node.get(key)
                         if isinstance(raw, dict):
                             raw = raw.get("count")
-                        if type(raw) is int and metrics[target] is None:
+                        if type(raw) is int and raw >= 0 and metrics[target] is None:
                             metrics[target] = raw
+                    if metrics_only and node.get("__typename") == "Video" and str(node.get("id", "")).isdigit():
+                        plays = node.get("play_count")
+                        if type(plays) is int and plays >= 0 and metrics["views"] is None:
+                            metrics["views"] = plays
                 pid = str(value["post_id"])
                 link = value.get("permalink_url") or f"https://www.facebook.com/{username}/posts/{pid}"
-                if caption:
+                if caption or metrics_only:
                     posts[pid] = Post(platformPostId=pid, postUrl=link, caption=caption,
                                       postedAt=value["creation_time"], **metrics)
                 return

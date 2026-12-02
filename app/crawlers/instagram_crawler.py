@@ -163,7 +163,7 @@ def extract_instagram_posts_from_soup(soup: BeautifulSoup, max_posts: int = 5) -
     return recent_posts, user_pk
 
 
-def _crawl_instagram_profile_sync(username: str) -> Optional[IngestPayload]:
+def _crawl_instagram_profile_sync(username: str, *, metrics_only: bool = False) -> Optional[IngestPayload]:
     username = username.strip()
     if "instagram.com" in username:
         match = re.search(r"instagram\.com/([^/?&#]+)", username)
@@ -177,7 +177,11 @@ def _crawl_instagram_profile_sync(username: str) -> Optional[IngestPayload]:
     logger.info(f"[Instagram Crawler] Bắt đầu cào profile: @{username} ({url})")
 
     with sync_playwright() as p:
-        context, state_path = _init_instagram_playwright_context(p)
+        if metrics_only:
+            from app.crawlers.public_browser import create_public_context
+            context = create_public_context(p, "INSTAGRAM")
+        else:
+            context, _ = _init_instagram_playwright_context(p)
         page = context.new_page()
         stealth = Stealth()
         stealth.apply_stealth_sync(page)
@@ -189,7 +193,7 @@ def _crawl_instagram_profile_sync(username: str) -> Optional[IngestPayload]:
             if response.status != 200 or not any(part in response.url for part in ("graphql", "/api/v1/feed/")):
                 return
             try:
-                for post in extract_owned_media(response.json(), username):
+                for post in extract_owned_media(response.json(), username, videos_only=metrics_only):
                     captured_posts[post.platformPostId] = post
             except Exception:
                 pass
@@ -264,11 +268,11 @@ def _crawl_instagram_profile_sync(username: str) -> Optional[IngestPayload]:
         public_phone = phone_match.group(0) if phone_match else None
 
         # 2. Trích xuất bài đăng nhanh từ Relay / Script (Không cần mở từng post)
-        recent_posts, user_pk = extract_instagram_posts_from_soup(soup, max_posts=5)
+        recent_posts, user_pk = ([], "") if metrics_only else extract_instagram_posts_from_soup(soup, max_posts=5)
         user_pk = str(structured_profile.get("pk") or structured_profile.get("id") or user_pk)
         for script in soup.find_all("script", attrs={"type": "application/json"}):
             try:
-                for post in extract_owned_media(json.loads(script.string or "{}"), username):
+                for post in extract_owned_media(json.loads(script.string or "{}"), username, videos_only=metrics_only):
                     captured_posts[post.platformPostId] = post
             except (ValueError, TypeError):
                 pass
@@ -276,14 +280,14 @@ def _crawl_instagram_profile_sync(username: str) -> Optional[IngestPayload]:
             by_id = {p.platformPostId: p for p in recent_posts}
             by_id.update(captured_posts)
             recent_posts = list(by_id.values())[:12]
-        if followers == 0 and not recent_posts and not user_pk:
+        if (metrics_only and not user_pk.isdigit()) or (followers == 0 and not recent_posts and not user_pk):
             logger.warning("[Instagram Crawler] No public profile or post evidence; refusing an empty result.")
             context.browser.close()
             return None
 
         # 3. Chỉ Fallback mở từng post NẾU toàn bộ bài đăng đều không bóc được tương tác (likes=0, comments=0)
         has_stats = any((p.likes or 0) > 0 or (p.comments or 0) > 0 or (p.views or 0) > 0 for p in recent_posts)
-        if not has_stats and recent_posts:
+        if not metrics_only and not has_stats and recent_posts:
             logger.info(f"[Instagram Crawler] Fallback mở bài đăng chi tiết để bóc tương tác cho @{username}...")
             for post in recent_posts[:3]:
                 try:

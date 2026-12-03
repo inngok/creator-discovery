@@ -43,12 +43,17 @@ worker_dropin=/etc/systemd/system/crawler-worker.service.d
 install -m 755 -d "$worker_dropin"
 worker_slots=$(venv/bin/python -c 'from dotenv import load_dotenv; load_dotenv(); from app.core.crawl_concurrency import worker_concurrency; print(worker_concurrency())')
 worker_node="crawler@$(hostname)"
+# Repair the legacy drop-in created by the first parallelism deployment.
+if [ -f "$worker_dropin/20-bounded-concurrency.conf" ]; then
+  printf '[Service]\nWorkingDirectory=%s\n' "$deploy_path" > "$worker_dropin/20-bounded-concurrency.conf"
+fi
 cat > "$worker_dropin/zz-bounded-concurrency.conf" <<EOF
 [Service]
-WorkingDirectory="$deploy_path"
+WorkingDirectory=$deploy_path
 ExecStart=
 ExecStart="$deploy_path/venv/bin/python" -m celery -A app.workers.celery_app worker --hostname=$worker_node --loglevel=info --pool=threads --concurrency=$worker_slots -Q preflight_queue,deep_crawl_queue,default,celery
 EOF
+systemd-analyze verify /etc/systemd/system/crawler-worker.service
 systemctl daemon-reload
 echo 'Crawler resources and effective concurrency settings:'
 free -m

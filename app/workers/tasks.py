@@ -186,7 +186,8 @@ def _execute_deep_crawl(
     staging_repo.set_trigger_source(plat, clean_user, trigger_source)
 
     try:
-        result = crawl_fn(clean_user)
+        from app.core.crawl_concurrency import run_profile_work
+        result = run_profile_work(crawl_fn, clean_user)
         if not result:
             logger.warning(f"[WORKER] FAILED: Could not crawl {plat} @{clean_user}. Retrying...")
             staging_repo.update_status_and_decision(

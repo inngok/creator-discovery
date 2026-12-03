@@ -1,0 +1,25 @@
+# Bounded crawl concurrency
+
+The Docker worker and the systemd worker installed by `scripts/deploy.sh` use
+Celery's thread pool. `CELERY_WORKER_CONCURRENCY` defaults to 3 job slots.
+The old hard-coded `--concurrency=1` is removed from the Docker command and the
+deployment installs a systemd drop-in so an old host command cannot override it.
+
+`CRAWL_PROFILE_CONCURRENCY` defaults to 3. TikTok discovery verifies search and
+indexed-search profiles in windows of up to 3, retaining result order, exclusion
+rules, verification budgets and quotas. Each check owns its browser; search Page
+objects never cross threads. Progress callbacks propagate into verification threads.
+Batch collection also runs profiles in windows, preserving individual failures
+and reusing verified snapshots. A shared semaphore bounds discovery profile checks,
+batch profile collection and Celery deep-crawl browser calls in one process.
+
+Both settings accept 1 for sequential execution and are capped at 4. Set them in
+the server `.env` and restart API and worker services after changing them.
+The semaphore is per process, not a distributed limit across API processes or
+multiple worker hosts. Search-page browsers are separate from profile slots.
+Existing task-start pacing remains in place; extra RAM does not remove source
+rate limits or guarantee a specific speedup.
+
+Deployment prints memory/CPU capacity and checks the *running* worker's reported
+pool concurrency through `python -m scripts.check_worker_concurrency` after restart.
+No real social-media collection is started as part of this verification.

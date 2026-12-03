@@ -14,6 +14,7 @@ from app.core.crawl_progress import (
     report_discovery_rejection,
 )
 from app.services.discovery_verification import TopicVerificationUnavailable
+from app.core.crawl_concurrency import profile_concurrency, run_profile_work
 from app.crawlers.search_extractor import (
     evaluate_tier0_search_card,
     extract_search_card_candidates,
@@ -37,7 +38,57 @@ def _keyword_to_tag(keyword: str) -> str:
 def _run_profile_check(check, *args):
     # Discovery thread owns Playwright event loop; run sync runner in separate worker
     with ThreadPoolExecutor(max_workers=1) as worker:
-        return worker.submit(copy_context().run, check, *args).result()
+        return worker.submit(copy_context().run, run_profile_work, check, *args).result()
+
+
+def _iter_checked_candidates(candidates, check, cache, budget):
+    """Check small windows concurrently; retain search order and stop at the budget.
+
+    Only plain candidate dictionaries cross thread boundaries, never a search Page.
+    All workers finish before yielding a window, so stopping at the output quota
+    leaves no abandoned browser work. Each worker receives its own progress context.
+    """
+    remaining = iter(candidates)
+    width = profile_concurrency()
+    exhausted = False
+    while not exhausted:
+        window = []
+        pending = []
+        keys = set()
+        while len(window) < width:
+            try:
+                candidate = next(remaining)
+            except StopIteration:
+                exhausted = True
+                break
+            key = candidate["username"].strip().lstrip("@").casefold()
+            if key in keys:
+                continue
+            if key not in cache:
+                if budget <= 0:
+                    exhausted = True
+                    break
+                budget -= 1
+                pending.append((key, candidate))
+            keys.add(key)
+            window.append(candidate)
+        if not window:
+            return
+        if pending:
+            with ThreadPoolExecutor(max_workers=min(width, len(pending))) as pool:
+                futures = [(key, candidate, pool.submit(copy_context().run, _run_profile_check, check, candidate))
+                           for key, candidate in pending]
+                for key, candidate, future in futures:
+                    try:
+                        cache[key] = dict(candidate) if future.result() else None
+                    except Exception as error:
+                        cache[key] = None
+                        logger.warning("Parallel profile check failed for @%s: %s", key, type(error).__name__)
+                        report_crawl_progress(
+                            f"TikTok: không kiểm tra được hồ sơ @{key}.",
+                            platform="TIKTOK", keyword=candidate.get("search_keyword"), stage="profile_rejected",
+                        )
+        yield from window
 
 
 def _extract_trending_authors(html: str) -> list[dict]:
@@ -127,6 +178,7 @@ def _search_indexed_tiktok_candidates(keywords, max_per_keyword, max_total, requ
     found = []
     seen = get_crawled_tiktok_identifiers()
     checked = 0
+    checked_profiles = {}
     source_available = False
     budget = min(max(max_total * 3, len(keywords) * 3), 30)
     with sync_playwright() as p:
@@ -158,6 +210,7 @@ def _search_indexed_tiktok_candidates(keywords, max_per_keyword, max_total, requ
                             continue
                         source_available = True
                         soup = BeautifulSoup(page.content(), "html.parser")
+                        prepared = []
                         for anchor in soup.select("a[href]"):
                             href = urllib.parse.unquote(anchor.get("href", ""))
                             match = re.search(
@@ -170,8 +223,6 @@ def _search_indexed_tiktok_candidates(keywords, max_per_keyword, max_total, requ
                             if key in seen:
                                 continue
                             seen.add(key)
-                            if checked >= budget:
-                                return found
                             card = anchor.parent
                             card_text = card.get_text(" ", strip=True) if card else ""
                             candidate = {
@@ -184,9 +235,18 @@ def _search_indexed_tiktok_candidates(keywords, max_per_keyword, max_total, requ
                                 "topic_evidence_text": card_text,
                                 "source": "SEARCH_INDEX_LIVE_VERIFIED",
                             }
-                            checked += 1
-                            if not _run_profile_check(_verify_tiktok_candidate_followers, candidate):
+                            prepared.append(candidate)
+                        cache_size = len(checked_profiles)
+                        for candidate in _iter_checked_candidates(
+                            prepared, _verify_tiktok_candidate_followers, checked_profiles, budget - checked,
+                        ):
+                            key = candidate["username"].casefold()
+                            username = candidate["username"]
+                            checked += len(checked_profiles) - cache_size
+                            cache_size = len(checked_profiles)
+                            if checked_profiles[key] is None:
                                 continue
+                            candidate = checked_profiles[key]
                             if not _trending_matches_topic(
                                 candidate, f"{requested_category or ''}; {keyword}"
                             ):
@@ -235,6 +295,8 @@ def _search_indexed_tiktok_candidates(keywords, max_per_keyword, max_total, requ
                         )
                     if len(found) >= max_total or count >= max_per_keyword:
                         break
+                    if checked >= budget:
+                        return found
                 if len(found) >= max_total:
                     break
         finally:
@@ -367,6 +429,7 @@ def search_new_tiktok_candidates(
                             candidates = _extract_trending_authors(page.content())
                             if candidates:
                                 search_source_available = True
+                            prepared = []
                             for cand in candidates:
                                 username = cand.get("username", "").strip().lstrip("@")
                                 key = username.casefold()
@@ -384,14 +447,17 @@ def search_new_tiktok_candidates(
                                         summary_reason=f"Bị lọc trên kết quả tìm kiếm ({tier0_reason}).",
                                     ))
                                     continue
-                                # One matching video cannot establish a creator account.
-                                if key not in checked_profiles:
-                                    if verified_count >= verification_budget or kw_verified_count >= source_budget:
-                                        break
-                                    verified_count += 1
-                                    kw_verified_count += 1
-                                    valid = _run_profile_check(_verify_tiktok_candidate_followers, cand)
-                                    checked_profiles[key] = dict(cand) if valid else None
+                                prepared.append(cand)
+                            cache_size = len(checked_profiles)
+                            for cand in _iter_checked_candidates(
+                                prepared, _verify_tiktok_candidate_followers, checked_profiles,
+                                min(verification_budget - verified_count, source_budget - kw_verified_count),
+                            ):
+                                key = cand["username"].strip().lstrip("@").casefold()
+                                added = len(checked_profiles) - cache_size
+                                verified_count += added
+                                kw_verified_count += added
+                                cache_size = len(checked_profiles)
                                 if checked_profiles[key] is None:
                                     continue
                                 cand = {**checked_profiles[key], "search_keyword": kw,

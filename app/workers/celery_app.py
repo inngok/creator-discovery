@@ -6,6 +6,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from app.workers import crawl_pacing  # noqa: F401
+from app.core.crawl_concurrency import worker_concurrency
 
 redis_url = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 
@@ -27,7 +28,7 @@ app.conf.update(
     result_serializer="json",
     timezone="Asia/Ho_Chi_Minh",
     enable_utc=True,
-    worker_concurrency=1,
+    worker_concurrency=worker_concurrency(),
     task_acks_late=True,
     worker_prefetch_multiplier=1,
     task_queues=(

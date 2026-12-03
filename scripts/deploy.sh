@@ -36,6 +36,22 @@ echo "Deploying $commit (previous commit: $previous_commit)"
 venv/bin/python -m pip install -r requirements.txt
 venv/bin/python -m pip check
 venv/bin/python -m compileall -q app main.py
+# Use the same thread worker entrypoint as Docker. The app reads the bounded
+# CELERY_WORKER_CONCURRENCY setting from .env (default 3, maximum 4); an old
+# hard-coded --concurrency=1 in the host unit must not silently override it.
+worker_dropin=/etc/systemd/system/crawler-worker.service.d
+install -m 755 -d "$worker_dropin"
+cat > "$worker_dropin/20-bounded-concurrency.conf" <<EOF
+[Service]
+WorkingDirectory="$deploy_path"
+ExecStart=
+ExecStart="$deploy_path/venv/bin/python" -m celery -A app.workers.celery_app worker --loglevel=info --pool=threads -Q preflight_queue,deep_crawl_queue,default,celery
+EOF
+systemctl daemon-reload
+echo 'Crawler resources and effective concurrency settings:'
+free -m
+nproc
+venv/bin/python -c 'from app.core.crawl_concurrency import profile_concurrency,worker_concurrency; from dotenv import load_dotenv; load_dotenv(); print("Worker slots:",worker_concurrency(),"Profile checks per batch:",profile_concurrency())'
 systemctl restart "${services[@]}"
 
 all_services_active() {
@@ -49,6 +65,7 @@ for attempt in $(seq 1 30); do
   if all_services_active && \
     venv/bin/python -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/openapi.json", timeout=5)' \
     >/dev/null 2>&1; then
+    venv/bin/python -m scripts.check_worker_concurrency
     echo "Deployment successful: $commit"
     exit 0
   fi

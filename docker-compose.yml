@@ -50,7 +50,7 @@ services:
     <<: *crawler
     shm_size: "1gb"
     stop_grace_period: 5m
-    command: celery -A app.workers.celery_app worker --loglevel=info --pool=threads --concurrency=1 -Q preflight_queue,deep_crawl_queue,default,celery
+    command: celery -A app.workers.celery_app worker --loglevel=info --pool=threads -Q preflight_queue,deep_crawl_queue,default,celery
 
   beat:
     <<: *crawler

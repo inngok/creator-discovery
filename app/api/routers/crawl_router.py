@@ -9,6 +9,7 @@ from app.crawlers.instagram_crawler import crawl_instagram_profile
 from app.crawlers.tiktok_crawler import crawl_tiktok_profile
 from app.services.preflight_service import PreflightService
 from app.core.logger import setup_logger
+from app.core.crawl_concurrency import parallel_windows, run_profile_work
 from app.workers.tasks import (
     preflight_candidate_task,
     process_facebook_profile,
@@ -550,7 +551,8 @@ async def batch_crawl_kocs(req: BatchCrawlRequest) -> dict:
     failed_count = 0
     total_latency = 0.0
 
-    for index, c in enumerate(target_candidates, start=1):
+    async def collect_profile(entry):
+        index, c = entry
         c_plat = c.get("platform", req.platform.upper())
         if c_plat == "ALL":
             c_plat = "TIKTOK"
@@ -562,14 +564,17 @@ async def batch_crawl_kocs(req: BatchCrawlRequest) -> dict:
         )
         try:
             if c.get("_verified_snapshot"):
-                res = await asyncio.to_thread(crawl_single_koc_live, c["username"], c_plat,
+                res = await asyncio.to_thread(run_profile_work, crawl_single_koc_live, c["username"], c_plat,
                                               verified_snapshot=c["_verified_snapshot"])
             else:
-                res = await asyncio.to_thread(crawl_single_koc_live, c["username"], c_plat)
+                res = await asyncio.to_thread(run_profile_work, crawl_single_koc_live, c["username"], c_plat)
         except Exception as error:
             logger.warning("Batch profile failed (%s): %s", c_plat, type(error).__name__)
             res = {"status": "error", "platform": c_plat, "username": c["username"],
                    "error": "Không lấy được dữ liệu công khai. Nguồn có thể đang chặn truy cập; thử lại sau."}
+        return c, c_plat, res
+
+    async for c, c_plat, res in parallel_windows(enumerate(target_candidates, start=1), collect_profile):
         decision = res.get("decision")
         if res.get("status") != "success":
             completion_message = f"Không thu thập được @{c['username']}: {res.get('error', 'lỗi nguồn dữ liệu')}."

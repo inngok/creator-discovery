@@ -1,10 +1,21 @@
 """Browser construction; the public wrapper always creates an anonymous context."""
 
 
+_BLOCKED_RESOURCE_TYPES = {"image", "media", "font"}
+
+
+def _block_heavy_resources(route):
+    if route.request.resource_type in _BLOCKED_RESOURCE_TYPES:
+        return route.abort()
+    return route.continue_()
+
+
 def create_browser_context(playwright, storage_state=None):
     browser = playwright.chromium.launch(headless=True, args=[
         "--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage",
         "--disable-blink-features=AutomationControlled",
+        "--disable-extensions", "--disable-background-networking",
+        "--disable-default-apps", "--mute-audio",
     ])
     version = browser.version
     if not isinstance(version, str):
@@ -14,7 +25,9 @@ def create_browser_context(playwright, storage_state=None):
     if storage_state is not None:
         options["storage_state"] = storage_state
     try:
-        return browser.new_context(**options)
+        context = browser.new_context(**options)
+        context.route("**/*", _block_heavy_resources)
+        return context
     except Exception:
         browser.close()
         raise

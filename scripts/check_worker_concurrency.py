@@ -8,14 +8,14 @@ from app.core.crawl_concurrency import profile_concurrency, worker_concurrency
 
 
 def main():
-    node = f"celery@{socket.gethostname()}"
+    node = f"crawler@{socket.gethostname()}"
     expected = worker_concurrency()
     for attempt in range(5):
         stats = app.control.inspect(destination=[node], timeout=3).stats() or {}
         pool = stats.get(node, {}).get("pool", {})
         actual = pool.get("max-concurrency")
         if actual is not None:
-            print(json.dumps({"worker": node, "worker_slots": actual,
+            print(json.dumps({"worker": node, "pid": stats[node].get("pid"), "worker_slots": actual,
                               "profile_slots_per_process": profile_concurrency()}))
             if actual != expected:
                 raise SystemExit("Running worker concurrency does not match the configured value")

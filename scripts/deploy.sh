@@ -41,11 +41,13 @@ venv/bin/python -m compileall -q app main.py
 # hard-coded --concurrency=1 in the host unit must not silently override it.
 worker_dropin=/etc/systemd/system/crawler-worker.service.d
 install -m 755 -d "$worker_dropin"
-cat > "$worker_dropin/20-bounded-concurrency.conf" <<EOF
+worker_slots=$(venv/bin/python -c 'from dotenv import load_dotenv; load_dotenv(); from app.core.crawl_concurrency import worker_concurrency; print(worker_concurrency())')
+worker_node="crawler@$(hostname)"
+cat > "$worker_dropin/zz-bounded-concurrency.conf" <<EOF
 [Service]
 WorkingDirectory="$deploy_path"
 ExecStart=
-ExecStart="$deploy_path/venv/bin/python" -m celery -A app.workers.celery_app worker --loglevel=info --pool=threads -Q preflight_queue,deep_crawl_queue,default,celery
+ExecStart="$deploy_path/venv/bin/python" -m celery -A app.workers.celery_app worker --hostname=$worker_node --loglevel=info --pool=threads --concurrency=$worker_slots -Q preflight_queue,deep_crawl_queue,default,celery
 EOF
 systemctl daemon-reload
 echo 'Crawler resources and effective concurrency settings:'
@@ -53,6 +55,7 @@ free -m
 nproc
 venv/bin/python -c 'from app.core.crawl_concurrency import profile_concurrency,worker_concurrency; from dotenv import load_dotenv; load_dotenv(); print("Worker slots:",worker_concurrency(),"Profile checks per batch:",profile_concurrency())'
 systemctl restart "${services[@]}"
+systemctl show crawler-worker.service -p MainPID -p DropInPaths
 
 all_services_active() {
   local service

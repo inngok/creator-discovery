@@ -1,10 +1,24 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from app.ai.services.explanation_service import ExplanationInput, generate_explanation
 from app.core.models import IngestPayload
 
 router = APIRouter(prefix="/api/v1/ai", tags=["AI"])
+
+
+def _search_embedding(text: str):
+    # Model imports, first load and inference all perform blocking work.
+    from app.ai.services.embedding_service import embedding_service
+
+    return embedding_service.get_search_embedding(text)
+
+
+def _enrich(payload: IngestPayload):
+    from app.ai.analyzer import process_ai_enrichment
+
+    return process_ai_enrichment(payload.creator, payload.recentPosts)
 
 
 class EmbedRequest(BaseModel):
@@ -44,9 +58,7 @@ async def embed_search_query(req: EmbedRequest):
     if not req.text or not req.text.strip():
         raise HTTPException(status_code=400, detail="Văn bản không được để trống")
     try:
-        from app.ai.services.embedding_service import embedding_service
-
-        vector = embedding_service.get_search_embedding(req.text.strip())
+        vector = await run_in_threadpool(_search_embedding, req.text.strip())
         return {
             "status": "success",
             "model": "bkai-foundation-models/vietnamese-bi-encoder",
@@ -83,7 +95,7 @@ async def explain_creator_recommendation(req: ExplainRequest):
             min_followers=req.minFollowers,
             max_followers=req.maxFollowers,
         )
-        result = generate_explanation(data)
+        result = await run_in_threadpool(generate_explanation, data)
         return {
             "status": "success",
             **result.to_dict(),
@@ -119,9 +131,7 @@ async def enrich_creator_ai(payload: IngestPayload):
     và chạy phân loại ngành nghề (Category), Niche, Creator Type và Sentiment qua AI.
     """
     try:
-        from app.ai.analyzer import process_ai_enrichment
-
-        enrichment = process_ai_enrichment(payload.creator, payload.recentPosts)
+        enrichment = await run_in_threadpool(_enrich, payload)
         payload.aiEnrichment = enrichment
         return payload
     except Exception as e:

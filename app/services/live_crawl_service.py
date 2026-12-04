@@ -1,6 +1,7 @@
 import math
 import re
 import time
+import uuid
 from datetime import UTC, datetime
 from typing import Any
 
@@ -215,6 +216,7 @@ def crawl_single_koc_live(username_or_url: str, platform: str = "TIKTOK",
     append_to_crawled_results(crawled_payload)
 
     # 5. Đồng bộ sang Java Backend và chạy AI Enrichment
+    profile_dict = {**profile_dict, "crawl_run_id": "CR-" + uuid.uuid4().hex[:12].upper()}
     database_synced, sync_error, decision_result = sync_creator_to_java_backend(
         platform_upper=platform_upper,
         profile_dict=profile_dict,
@@ -277,6 +279,10 @@ def crawl_single_koc_live(username_or_url: str, platform: str = "TIKTOK",
         "reason_codes": decision_result.reason_codes,
         "database_synced": database_synced,
         "sync_error": sync_error,
+        "crawl_run_id": profile_dict["crawl_run_id"],
+        "ingestion_status": decision_result.evidence.get("ingestion", {}).get("status")
+                            or ("SAVED" if database_synced else "NOT_REQUESTED"),
+        "ingestion": decision_result.evidence.get("ingestion"),
         "latency_ms": round(latency_ms, 2),
         "recent_posts": recent_posts,
         "collected_at": datetime.now(UTC).isoformat(),

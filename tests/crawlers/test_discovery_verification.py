@@ -3,6 +3,7 @@ import time
 from contextlib import ExitStack
 from types import SimpleNamespace
 from unittest.mock import patch, mock_open
+from app.clients.java_client import IngestionResult
 
 from app.services.discovery_verification import verify_discovery_profile, matches_requested_topic
 from app.services.live_crawl_service import _apply_verified_topic_auto_accept
@@ -190,7 +191,7 @@ class DiscoveryVerificationTest(unittest.TestCase):
             stack.enter_context(patch("app.services.live_sync_service.staging_repo"))
             stack.enter_context(patch("app.services.live_sync_service.append_to_crawled_results"))
             stack.enter_context(patch("app.services.live_sync_service.JavaMapper.from_ingest_payload", return_value=payload))
-            send = stack.enter_context(patch("app.services.live_sync_service.java_client.send_creator_data", return_value=True))
+            send = stack.enter_context(patch("app.services.live_sync_service.java_client.ingest_creator", return_value=IngestionResult("SAVED")))
             stack.enter_context(patch("builtins.open", mock_open()))
             _, _, result = sync_creator_to_java_backend("TIKTOK", profile, posts, decision)
         self.assertEqual(result.decision, Decision.NEEDS_MANAGER_REVIEW)
@@ -275,8 +276,8 @@ class DiscoveryVerificationTest(unittest.TestCase):
                 return_value={"dataConfidence": 0.9},
             ))
             send_to_database = stack.enter_context(patch(
-                "app.services.live_sync_service.java_client.send_creator_data",
-                return_value=True,
+                "app.services.live_sync_service.java_client.ingest_creator",
+                return_value=IngestionResult("SAVED"),
             ))
             stack.enter_context(patch("builtins.open", mock_open()))
             result = crawl_single_koc_live("creator", "TIKTOK", verified_snapshot=snapshot)

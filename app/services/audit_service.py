@@ -70,8 +70,17 @@ class AuditService:
                            m.niche, COALESCE(m.contact, ''),
                            COALESCE(m.content_summary, ''), m.observed_at,
                            m.data_confidence, m.creator_type, m.quality_reviewed_at,
-                           m.quality_reviewed_by, m.id
+                           m.quality_reviewed_by, m.id, identities.accounts, m.bio
                     FROM creator c
+                    LEFT JOIN (
+                        SELECT upper(platform) AS platform, lower(ltrim(user_name, '@')) AS username,
+                               jsonb_agg(jsonb_build_object('creatorId', id::text,
+                                   'externalId', external_id) ORDER BY id) AS accounts
+                        FROM creator WHERE nullif(trim(user_name), '') IS NOT NULL
+                        GROUP BY upper(platform), lower(ltrim(user_name, '@'))
+                        HAVING count(DISTINCT external_id) > 1
+                    ) identities ON identities.platform=upper(c.platform)
+                        AND identities.username=lower(ltrim(c.user_name, '@'))
                     LEFT JOIN public_creator_metric m ON m.id = (
                         SELECT latest.id FROM public_creator_metric latest
                         WHERE latest.creator_id = c.id
@@ -108,7 +117,7 @@ class AuditService:
                     # Lấy bài viết liên quan của Creator trong bảng post
                     cur.execute(
                         """
-                        SELECT platform_post_id, post_url, caption, views, likes, comments, shares, posted_at
+                        SELECT platform_post_id, post_url, caption, views, likes, comments, shares, posted_at, thumbnail_url
                         FROM post
                         WHERE creator_id = %s
                         ORDER BY posted_at DESC NULLS LAST
@@ -127,6 +136,7 @@ class AuditService:
                             "comments": int(pr[5] or 0),
                             "shares": int(pr[6] or 0),
                             "postedAt": str(pr[7] or ""),
+                            "coverUrl": str(pr[8] or "") if len(pr) > 8 else "",
                         }
                         for pr in post_rows
                     ]
@@ -145,12 +155,14 @@ class AuditService:
                             "niche": str(r[9] or "UNKNOWN"),
                             "contact": str(r[10] or ""),
                             "contentSummary": str(r[11] or ""),
+                            "bio": str(r[19] or "") if len(r) > 19 else "",
                             "observedAt": str(r[12] or ""),
                             "oldDataConfidence": float(r[13] or 0.0),
                             "creatorType": r[14] or "UNKNOWN",
                             "qualityReviewedAt": r[15],
                             "qualityReviewedBy": str(r[16]) if r[16] else None,
                             "metricId": str(r[17]) if r[17] else None,
+                            "duplicateAccounts": r[18] if len(r) > 18 and isinstance(r[18], list) else [],
                             "posts": posts,
                             "source": "POSTGRESQL",
                         }
@@ -302,6 +314,7 @@ class AuditService:
                 platformPostId=p.get("platformPostId") or p.get("platform_post_id") or f"post_{i}",
                 postUrl=p.get("postUrl") or p.get("post_url") or "",
                 caption=p.get("caption") or "",
+                coverUrl=p.get("coverUrl") or p.get("thumbnailUrl") or p.get("thumbnail_url") or "",
                 views=int(p.get("views") or 0),
                 likes=int(p.get("likes") or 0),
                 comments=int(p.get("comments") or 0),
@@ -452,6 +465,8 @@ class AuditService:
 
         return {
             "creatorId": creator_id,
+            "externalId": external_id,
+            "duplicateAccounts": creator_data.get("duplicateAccounts", []),
             "platform": plat,
             "username": uname,
             "displayName": display_name,

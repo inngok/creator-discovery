@@ -173,6 +173,26 @@ async def crawl_instagram(username: str):
         raise HTTPException(status_code=500, detail=f"Failed to crawl Instagram: {e}")
 
 
+@router.get("/threads", summary="Cào trực tiếp Threads")
+async def crawl_threads(username: str):
+    from app.crawlers.threads_crawler import crawl_threads_profile
+
+    try:
+        profile = await crawl_threads_profile(username)
+        if not profile:
+            raise HTTPException(
+                status_code=404,
+                detail="Threads profile not found or could not extract data",
+            )
+        return profile
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to crawl Threads: {e}")
+
+
 from app.services.shortlist_crawl_service import trigger_shortlist_crawl_background
 
 

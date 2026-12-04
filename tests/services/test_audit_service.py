@@ -15,6 +15,25 @@ from main import app
 
 
 class TestAuditService(unittest.TestCase):
+    def test_duplicate_external_ids_are_reported_with_each_stored_profile(self):
+        accounts = [{"creatorId": "old", "externalId": "old-id"},
+                    {"creatorId": "new", "externalId": "new-id"}]
+        connection = MagicMock()
+        cursor = connection.cursor.return_value
+        cursor.fetchall.side_effect = [[("new", "TIKTOK", "new-id", "khucanh.review", "Hoc Cham Da",
+            "", "https://www.tiktok.com/@khucanh.review", 49100, "BEAUTY", "Skincare", "", "Review",
+            "2026-12-03", 0.9, "KOC", None, None, "metric", accounts, "Actual channel bio")],
+            [("post-1", "https://example.com/post", "Post caption", 100, 5, 2, 1,
+              "2026-12-01", "https://example.com/cover.jpg")]]
+        with patch.object(self.service, "_get_pg_connection", return_value=connection):
+            rows = self.service.fetch_creators_to_audit(username="khucanh.review")
+        self.assertEqual(rows[0]["externalId"], "new-id")
+        self.assertEqual(rows[0]["duplicateAccounts"], accounts)
+        self.assertEqual(rows[0]["bio"], "Actual channel bio")
+        self.assertEqual(rows[0]["posts"][0]["coverUrl"], "https://example.com/cover.jpg")
+        self.assertIn("HAVING count(DISTINCT external_id) > 1", cursor.execute.call_args_list[0].args[0])
+        connection.commit.assert_not_called()
+
     def setUp(self):
         self.service = AuditService()
         self.client = TestClient(app)
@@ -269,10 +288,12 @@ class TestAuditService(unittest.TestCase):
             )
 
     def test_postgres_audit_cannot_reingest_stored_rows_or_overwrite_staging(self):
-        creator = {"id": "creator", "platform": "TIKTOK", "username": "public_review",
+        creator = {"id": "creator", "externalId": "canonical-id", "duplicateAccounts": [{"creatorId": "old", "externalId": "old-id"}],
+            "platform": "TIKTOK", "username": "public_review", "bio": "Actual profile biography",
             "source": "POSTGRESQL", "creatorType": "KOC", "followers": 25000,
             "observedAt": "2020-01-01T00:00:00Z", "category": "BEAUTY", "niche": "Gia dụng",
-            "posts": [{"platformPostId": str(i), "caption": f"Review máy hút bụi {i}, ưu điểm sạch, nhược điểm ồn"} for i in range(5)]}
+            "posts": [{"platformPostId": str(i), "caption": f"Review máy hút bụi {i}, ưu điểm sạch, nhược điểm ồn",
+                       "coverUrl": "https://example.com/post-cover.jpg"} for i in range(5)]}
         with patch("app.services.audit_service.java_client.send_creator_data") as send:
             result = self.service.audit_single_creator(creator, dry_run=False)
         send.assert_not_called()
@@ -282,6 +303,10 @@ class TestAuditService(unittest.TestCase):
         self.assertEqual(result["oldType"], "KOC")
         self.assertEqual(result["status"], "PROPOSED_RECLASSIFICATION")
         self.assertTrue(result["requiresHumanReview"])
+        self.assertEqual(result["externalId"], "canonical-id")
+        self.assertEqual(result["duplicateAccounts"], creator["duplicateAccounts"])
+        self.assertEqual(result["bio"], "Actual profile biography")
+        self.assertEqual(result["posts"][0]["coverUrl"], "https://example.com/post-cover.jpg")
 
     def test_postgres_failure_never_returns_staging_as_database_evidence(self):
         with patch.object(self.service, "_get_pg_connection", return_value=None):

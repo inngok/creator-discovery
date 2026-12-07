@@ -38,6 +38,19 @@ class TestLiveCrawlAndMetrics(unittest.TestCase):
 
     @patch.dict("os.environ", {"DB_NORMALIZATION_API_KEY": "test-key"})
     @patch("app.services.linked_channel_metrics.fetch_raw_creator_profile")
+    def test_empty_tiktok_requires_an_explicit_video_total(self, fetch):
+        body = {"profile_url": "demo", "platform": "TIKTOK", "expected_external_id": "123"}
+        for video_total, expected in [(None, None), (7, None), (False, None), (0, 0.0)]:
+            with self.subTest(video_total=video_total):
+                fetch.return_value = ({"author_id": "123", "video_count": video_total}, [], None)
+                response = self.client.post("/api/v1/crawl/test-scrape", json=body,
+                                            headers={"X-Service-Key": "test-key"})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json()["avgViews"], expected)
+                self.assertEqual(response.json()["videoCount"], 0)
+
+    @patch.dict("os.environ", {"DB_NORMALIZATION_API_KEY": "test-key"})
+    @patch("app.services.linked_channel_metrics.fetch_raw_creator_profile")
     def test_linked_facebook_returns_no_data_and_rejects_wrong_page(self, fetch):
         body = {"profile_url": "123", "platform": "FACEBOOK", "expected_external_id": "123"}
         url = "/api/v1/crawl/test-scrape"

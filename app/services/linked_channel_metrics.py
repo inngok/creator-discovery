@@ -44,9 +44,15 @@ def crawl_linked_channel_metrics(target: str, platform: str, expected_id: str) -
             if len(measured) == 5:
                 break
     count = len(measured)
-    average = (Decimal(sum(measured.values())) / count).quantize(
-        Decimal("0.01"), rounding=ROUND_HALF_UP
-    ) if count else None
+    if count:
+        average = (Decimal(sum(measured.values())) / count).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+    else:
+        # An empty measurement sample alone does not establish an empty channel.
+        video_total = profile.get("video_count")
+        no_videos = platform == "TIKTOK" and type(video_total) is int and video_total == 0 and not posts
+        average = Decimal(0) if no_videos else None
     return {
         "status": "success",
         "platform": platform,

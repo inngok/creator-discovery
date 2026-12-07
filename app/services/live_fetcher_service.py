@@ -212,7 +212,7 @@ def fetch_raw_creator_profile(
             "followers": stats_module.get("followerCount") if metrics_only else int(stats_module.get("followerCount", 0)),
             "following": int(stats_module.get("followingCount", 0)),
             "heart_count": int(stats_module.get("heartCount", 0)),
-            "video_count": int(stats_module.get("videoCount", 0)),
+            "video_count": stats_module.get("videoCount") if metrics_only else int(stats_module.get("videoCount", 0)),
             "bio": full_bio,
             "bio_link": bio_link,
             "bio_links": bio_links,

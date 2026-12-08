@@ -20,6 +20,18 @@ multiple worker hosts. Search-page browsers are separate from profile slots.
 Existing task-start pacing remains in place; extra RAM does not remove source
 rate limits or guarantee a specific speedup.
 
+TikTok topic verification also runs in windows bounded by
+`CRAWL_PROFILE_CONCURRENCY`, after each profile window releases its browser slots.
+Topic checks preserve input order and progress context. An unavailable AI result
+keeps only that candidate for manual review; other candidates in the window still
+finish. Topic decisions are isolated from cached profile snapshots so another
+keyword cannot inherit an earlier topic's auto-acceptance.
+
+Native TikTok search and indexed fallback share the same per-job profile cache
+and remaining verification budget. Fallback reuses checked profiles and cannot
+start a second independent profile budget. These bounds limit work, not elapsed
+time: provider timeouts and search navigation can still make a job take minutes.
+
 Deployment prints memory/CPU capacity and checks the *running* worker's reported
 pool concurrency through `python -m scripts.check_worker_concurrency` after restart.
 No real social-media collection is started as part of this verification.

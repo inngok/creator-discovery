@@ -191,7 +191,10 @@ class TikTokDiscoveryOrderTest(unittest.TestCase):
             )
 
         self.assertEqual(results, [fallback_candidate])
-        fallback.assert_called_once_with(["review công nghệ"], 10, 30, "TECH")
+        fallback.assert_called_once_with(
+            ["review công nghệ"], 10, 30, "TECH",
+            checked_profiles={}, verification_budget=60,
+        )
 
     def test_indexed_search_extracts_and_verifies_public_tiktok_profile(self):
         html = '<div><a href="https://www.tiktok.com/@techcreator">Tech creator</a></div>'
@@ -220,6 +223,31 @@ class TikTokDiscoveryOrderTest(unittest.TestCase):
         self.assertEqual(results[0]["source"], "SEARCH_INDEX_LIVE_VERIFIED")
         self.assertEqual(page.goto.call_args_list[0].args[0],
                          "https://www.tiktok.com/tag/reviewcongnghe")
+
+    def test_indexed_search_reuses_native_profiles_and_remaining_budget(self):
+        html = ''.join(f'<a href="https://www.tiktok.com/@{name}">{name}</a>'
+                       for name in ("known", "rejected", "new", "overbudget"))
+        playwright = MagicMock()
+        page = playwright.chromium.launch.return_value.new_page.return_value
+        page.content.return_value = html
+        cache = {"known": {"username": "known", "followers": 50000}, "rejected": None}
+        checked = []
+
+        def verify(check, candidate):
+            checked.append(candidate["username"])
+            return True
+
+        with patch.object(discovery, "sync_playwright") as runner, \
+             patch("app.services.crawled_result_service.get_crawled_tiktok_identifiers", return_value=set()), \
+             patch.object(discovery, "_run_profile_check", side_effect=verify), \
+             patch.object(discovery, "_trending_matches_topic", return_value=True):
+            runner.return_value.__enter__.return_value = playwright
+            results = discovery._search_indexed_tiktok_candidates(
+                ["tech"], 5, 5, "TECH", checked_profiles=cache, verification_budget=1)
+
+        self.assertEqual(checked, ["new"])
+        self.assertEqual([c["username"] for c in results], ["known", "new"])
+        self.assertNotIn("overbudget", cache)
 
     def test_indexed_search_failure_is_not_reported_as_no_results(self):
         playwright = MagicMock()

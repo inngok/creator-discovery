@@ -13,6 +13,75 @@ from app.crawlers import tiktok_discovery as discovery
 
 
 class CrawlParallelismTest(unittest.TestCase):
+    def test_topic_checks_overlap_keep_order_and_propagate_progress(self):
+        barrier = threading.Barrier(3)
+        events = []
+        candidates = [{"username": str(i), "search_keyword": "travel"} for i in range(3)]
+
+        def topic(candidate, requested_topic):
+            barrier.wait(timeout=5)
+            report_crawl_progress(candidate["username"], stage="topic")
+            return candidate["username"] != "1"
+
+        token = set_crawl_progress_callback(events.append)
+        try:
+            with patch.dict(os.environ, {"CRAWL_PROFILE_CONCURRENCY": "3"}), \
+                 patch.object(discovery, "_run_profile_check", return_value=True), \
+                 patch.object(discovery, "_trending_matches_topic", side_effect=topic):
+                result = list(discovery._iter_topic_checked_candidates(candidates, {}, 3, "travel"))
+        finally:
+            reset_crawl_progress_callback(token)
+        self.assertEqual([c["username"] for c, _ in result], ["0", "1", "2"])
+        self.assertEqual([matched for _, matched in result], [True, False, True])
+        self.assertEqual(sorted(e["message"] for e in events), ["0", "1", "2"])
+
+    def test_topic_outage_does_not_discard_other_candidates(self):
+        def topic(candidate, requested_topic):
+            if candidate["username"] == "unavailable":
+                raise discovery.TopicVerificationUnavailable("AI unavailable")
+            candidate["topic_check"] = {"creator_type": "KOC"}
+            return True
+
+        cache = {}
+        with patch.object(discovery, "_run_profile_check", return_value=True), \
+             patch.object(discovery, "_trending_matches_topic", side_effect=topic):
+            result = list(discovery._iter_topic_checked_candidates(
+                [{"username": "unavailable"}, {"username": "accepted"}], cache, 2, "travel"))
+        self.assertEqual([matched for _, matched in result], [None, True])
+        self.assertNotIn("topic_check", cache["accepted"])
+        self.assertEqual(result[1][0]["topic_check"]["creator_type"], "KOC")
+
+    def test_cached_profile_checks_new_topic_without_refetching(self):
+        cache = {"known": {"username": "known", "search_keyword": "old"}, "rejected": None}
+        candidates = [{"username": "known", "search_keyword": "new"}, {"username": "rejected"}]
+        with patch.object(discovery, "_run_profile_check") as fetch, \
+             patch.object(discovery, "_trending_matches_topic", return_value=True) as topic:
+            result = list(discovery._iter_topic_checked_candidates(candidates, cache, 0, "new"))
+        fetch.assert_not_called()
+        topic.assert_called_once()
+        self.assertEqual(topic.call_args.args[1], "new")
+        self.assertEqual(result[0][0]["search_keyword"], "new")
+        self.assertEqual([matched for _, matched in result], [True, False])
+
+    def test_topic_auto_accept_does_not_change_cached_creator_verdict(self):
+        cache = {"known": {
+            "username": "known", "requires_manual_review": True,
+            "creator_check": {"decision": "NEEDS_MANAGER_REVIEW"},
+            "_verified_snapshot": {"profile": {}, "posts": []},
+        }}
+
+        def topic(candidate, requested_topic):
+            candidate["topic_check"] = {"creator_type": "KOC", "confidence": 0.9, "evidence": []}
+            return True
+
+        with patch.object(discovery, "_trending_matches_topic", side_effect=topic):
+            result = list(discovery._iter_topic_checked_candidates(
+                [{"username": "known"}], cache, 0, "beauty"))
+        discovery._mark_topic_auto_accept(result[0][0])
+        self.assertEqual(result[0][0]["creator_check"]["decision"], "AUTO_ACCEPT_KOC")
+        self.assertEqual(cache["known"]["creator_check"]["decision"], "NEEDS_MANAGER_REVIEW")
+        self.assertNotIn("topic_auto_accept", cache["known"]["_verified_snapshot"])
+
     def test_discovery_checks_overlap_preserve_context_order_budget_and_rejections(self):
         barrier = threading.Barrier(3)
         events, checked = [], []

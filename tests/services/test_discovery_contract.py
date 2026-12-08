@@ -52,5 +52,5 @@ class DiscoveryContractTest(unittest.TestCase):
                                               ("REJECTED", None, False), ("SUCCESS", None, False)]:
             with self.subTest(status=status, creator_id=creator_id), patch("app.clients.java_client.httpx.post") as post:
                 post.return_value.status_code = 200
-                post.return_value.json.return_value = {"success": True, "data": {"status": status, "creatorId": creator_id}}
+                post.return_value.json.return_value = {"success": True, "data": {"status": status, "creatorId": creator_id, "metricId": "metric"}}
                 self.assertEqual(client.send_creator_data({}), expected)

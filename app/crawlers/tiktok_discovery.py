@@ -3,6 +3,8 @@ import unicodedata
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
+from copy import deepcopy
+from itertools import islice
 from bs4 import BeautifulSoup
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 from playwright_stealth import Stealth
@@ -91,6 +93,42 @@ def _iter_checked_candidates(candidates, check, cache, budget):
         yield from window
 
 
+def _iter_topic_checked_candidates(candidates, cache, budget, topic):
+    """Verify topics concurrently within each bounded profile window.
+
+    Keep raw profile snapshots in the shared cache; topic decisions belong to
+    the current keyword. AI work does not hold a browser semaphore slot.
+    """
+    profiles = iter(_iter_checked_candidates(
+        candidates, _verify_tiktok_candidate_followers, cache, budget,
+    ))
+
+    def check(candidate):
+        key = candidate["username"].strip().lstrip("@").casefold()
+        profile = cache[key]
+        if profile is None:
+            return candidate, False
+        candidate = {**deepcopy(profile), **{name: candidate.get(name) for name in
+                     ("source", "search_keyword", "requested_category")}}
+        if not topic:
+            return candidate, True
+        # Preserve the Explore gate before spending an AI request.
+        if (candidate.get("source") == "TIKTOK_EXPLORE"
+                and "NO_CREATOR_EVIDENCE" in
+                ((candidate.get("creator_check") or {}).get("reason_codes") or [])):
+            return candidate, False
+        try:
+            return candidate, _trending_matches_topic(candidate, topic)
+        except TopicVerificationUnavailable:
+            return candidate, None
+
+    while window := list(islice(profiles, profile_concurrency())):
+        with ThreadPoolExecutor(max_workers=len(window)) as pool:
+            futures = [pool.submit(copy_context().run, check, candidate) for candidate in window]
+            results = [future.result() for future in futures]
+        yield from results
+
+
 def _extract_trending_authors(html: str) -> list[dict]:
     """Bóc tách tác giả video nổi bật từ các video card."""
     soup = BeautifulSoup(html, "html.parser")
@@ -171,16 +209,21 @@ def _mark_topic_auto_accept(candidate: dict) -> None:
         }
 
 
-def _search_indexed_tiktok_candidates(keywords, max_per_keyword, max_total, requested_category):
+def _search_indexed_tiktok_candidates(
+    keywords, max_per_keyword, max_total, requested_category, *,
+    checked_profiles=None, verification_budget=None,
+):
     """Use public search indexes as a fallback when TikTok search returns no leads."""
     from app.services.crawled_result_service import get_crawled_tiktok_identifiers
 
     found = []
     seen = get_crawled_tiktok_identifiers()
     checked = 0
-    checked_profiles = {}
+    checked_profiles = {} if checked_profiles is None else checked_profiles
     source_available = False
     budget = min(max(max_total * 3, len(keywords) * 3), 30)
+    if verification_budget is not None:
+        budget = min(budget, max(0, verification_budget))
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         try:
@@ -237,8 +280,9 @@ def _search_indexed_tiktok_candidates(keywords, max_per_keyword, max_total, requ
                             }
                             prepared.append(candidate)
                         cache_size = len(checked_profiles)
-                        for candidate in _iter_checked_candidates(
-                            prepared, _verify_tiktok_candidate_followers, checked_profiles, budget - checked,
+                        for candidate, topic_match in _iter_topic_checked_candidates(
+                            prepared, checked_profiles, budget - checked,
+                            f"{requested_category or ''}; {keyword}",
                         ):
                             key = candidate["username"].casefold()
                             username = candidate["username"]
@@ -246,10 +290,9 @@ def _search_indexed_tiktok_candidates(keywords, max_per_keyword, max_total, requ
                             cache_size = len(checked_profiles)
                             if checked_profiles[key] is None:
                                 continue
-                            candidate = checked_profiles[key]
-                            if not _trending_matches_topic(
-                                candidate, f"{requested_category or ''}; {keyword}"
-                            ):
+                            if topic_match is None:
+                                candidate["requires_manual_review"] = True
+                            elif not topic_match:
                                 report_crawl_progress(
                                     f"TikTok: @{username} chưa đủ bằng chứng khớp chủ đề.",
                                     platform="TIKTOK",
@@ -265,7 +308,8 @@ def _search_indexed_tiktok_candidates(keywords, max_per_keyword, max_total, requ
                                     summary_reason=f"Nội dung chưa đủ bằng chứng khớp chủ đề '{keyword or requested_category or ''}'.",
                                 ))
                                 continue
-                            _mark_topic_auto_accept(candidate)
+                            else:
+                                _mark_topic_auto_accept(candidate)
                             tier0_ok, tier0_reason = evaluate_tier0_search_card(candidate)
                             if not tier0_ok:
                                 report_discovery_rejection(build_discovery_rejection_result(
@@ -449,9 +493,11 @@ def search_new_tiktok_candidates(
                                     continue
                                 prepared.append(cand)
                             cache_size = len(checked_profiles)
-                            for cand in _iter_checked_candidates(
-                                prepared, _verify_tiktok_candidate_followers, checked_profiles,
+                            topic = f"{requested_category or ''}; {kw}" if requested_category or kw.strip() else None
+                            for cand, topic_match in _iter_topic_checked_candidates(
+                                prepared, checked_profiles,
                                 min(verification_budget - verified_count, source_budget - kw_verified_count),
+                                topic,
                             ):
                                 key = cand["username"].strip().lstrip("@").casefold()
                                 added = len(checked_profiles) - cache_size
@@ -460,7 +506,7 @@ def search_new_tiktok_candidates(
                                 cache_size = len(checked_profiles)
                                 if checked_profiles[key] is None:
                                     continue
-                                cand = {**checked_profiles[key], "search_keyword": kw,
+                                cand = {**cand, "search_keyword": kw,
                                         "source": "TIKTOK_UI_SEARCH" if source == "search" else "TIKTOK_EXPLORE"}
                                 if (
                                     source == "trending"
@@ -473,10 +519,11 @@ def search_new_tiktok_candidates(
                                         summary_reason="Ứng viên từ Khám phá chung chưa có bằng chứng nhà sáng tạo rõ ràng.",
                                     ))
                                     continue
-                                topic = f"{requested_category or ''}; {kw}"
-                                if (requested_category or kw.strip()) and not _trending_matches_topic(cand, topic):
+                                if topic_match is None:
+                                    cand["requires_manual_review"] = True
+                                elif not topic_match:
                                     report_crawl_progress(
-                                        f"TikTok: @{username} chưa đủ bằng chứng khớp chủ đề.",
+                                        f"TikTok: @{cand['username']} chưa đủ bằng chứng khớp chủ đề.",
                                         platform="TIKTOK",
                                         keyword=kw,
                                         stage="topic_rejected",
@@ -490,7 +537,8 @@ def search_new_tiktok_candidates(
                                         summary_reason=f"Nội dung chưa đủ bằng chứng khớp chủ đề '{kw or requested_category or ''}'.",
                                     ))
                                     continue
-                                _mark_topic_auto_accept(cand)
+                                if topic_match is not None:
+                                    _mark_topic_auto_accept(cand)
                                 if not evaluate_tier0_search_card(cand)[0]:
                                     continue
                                 cand["platform"] = "TIKTOK"
@@ -553,7 +601,9 @@ def search_new_tiktok_candidates(
         )
         try:
             discovered = _search_indexed_tiktok_candidates(
-                keywords, max_per_keyword, max_total, requested_category
+                keywords, max_per_keyword, max_total, requested_category,
+                checked_profiles=checked_profiles,
+                verification_budget=max(0, verification_budget - verified_count),
             )
         except Exception as error:
             search_errors.append(f"Indexed search: {type(error).__name__}: {str(error)[:250]}")
@@ -566,7 +616,9 @@ def search_new_tiktok_candidates(
         )
         try:
             extra = _search_indexed_tiktok_candidates(
-                keywords, max_per_keyword, max_total - len(discovered), requested_category
+                keywords, max_per_keyword, max_total - len(discovered), requested_category,
+                checked_profiles=checked_profiles,
+                verification_budget=max(0, verification_budget - verified_count),
             )
             existing_keys = {c.get("username", "").strip().lstrip("@").casefold() for c in discovered}
             for item in extra:

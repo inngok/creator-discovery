@@ -1,10 +1,11 @@
 import json
 import os
+from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Any
 
 from app.ai.rules.rule_config import Decision, ProcessingStatus
-from app.clients.java_client import java_client
+from app.clients.java_client import IngestionResult, java_client
 from app.core.candidate_staging import staging_repo
 from app.core.logger import setup_logger
 from app.core.models import CreatorInfo, IngestPayload, Platform, Post
@@ -46,6 +47,7 @@ def sync_creator_to_java_backend(
     unique_id = profile_dict["unique_id"]
     database_synced = False
     sync_error = None
+    ingestion = None
     latest = staging_repo.get_candidate(platform_upper, unique_id)
     if latest and latest.decision == Decision.MANAGER_REJECTED:
         return False, "MANAGER_REJECTED", decision_result.model_copy(update={"decision": Decision.MANAGER_REJECTED})
@@ -132,6 +134,7 @@ def sync_creator_to_java_backend(
             recentPosts=posts_objs,
             aiEnrichment=ai_obj,
             source="LIVE_DIRECT_CRAWLER",
+            **({"crawlRunId": profile_dict["crawl_run_id"]} if profile_dict.get("crawl_run_id") else {}),
         )
         append_to_crawled_results(ingest_payload.model_dump(mode="json"))
         java_payload = JavaMapper.from_ingest_payload(ingest_payload)
@@ -141,24 +144,35 @@ def sync_creator_to_java_backend(
             current_conf = float(java_payload.get("dataConfidence") or 0.65)
             java_payload["dataConfidence"] = min(current_conf, 0.65)
 
-        with open("data/java_payloads_debug.jsonl", "a", encoding="utf-8") as f:
-            f.write(json.dumps(java_payload, ensure_ascii=False) + "\n")
-
-        sent_ok = java_client.send_creator_data(java_payload)
-        if sent_ok:
+        ingestion = java_client.ingest_creator(java_payload)
+        if ingestion.status == "REJECTED":
+            decision_result = decision_result.model_copy(update={"decision": Decision.AUTO_REJECT,
+                "reason_codes": [*decision_result.reason_codes, "JAVA_INGEST_REJECTED"]})
+        if ingestion.saved:
             database_synced = True
             staging_repo.update_status_and_decision(
                 platform=platform_upper,
                 username=unique_id,
                 status=ProcessingStatus.INGESTED,
+                decision=decision_result.decision,
             )
             logger.info(f"[LIVE SYNC] Đã gửi thành công @{unique_id} sang Java Backend Database!")
         else:
-            sync_error = "JAVA_INGEST_FAILED"
-            staging_repo.update_status_and_decision(platform=platform_upper, username=unique_id, status=ProcessingStatus.FAILED)
+            sync_error = ingestion.error_code
+            staging_repo.update_status_and_decision(platform=platform_upper, username=unique_id,
+                status=ProcessingStatus.FAILED if ingestion.status == "FAILED" else ProcessingStatus.PREFLIGHT_DONE,
+                decision=decision_result.decision)
     except Exception as ingest_err:
-        sync_error = type(ingest_err).__name__
-        logger.warning(f"[LIVE SYNC] Không thể gửi payload sang Java Backend: {ingest_err}")
+        # A staging write failure must not undo a confirmed Java acknowledgment in the UI.
+        if not database_synced:
+            sync_error = type(ingest_err).__name__
+        logger.warning("[LIVE SYNC] run=%s username=%s database_synced=%s error=%s",
+                       profile_dict.get("crawl_run_id"), unique_id, database_synced, type(ingest_err).__name__)
+
+    if ingestion is None:
+        ingestion = IngestionResult("FAILED", sync_error)
+    decision_result = decision_result.model_copy(update={"evidence": {
+        **decision_result.evidence, "ingestion": asdict(ingestion)}})
 
     return database_synced, sync_error, decision_result
 

@@ -43,7 +43,7 @@ def _run_profile_check(check, *args):
         return worker.submit(copy_context().run, run_profile_work, check, *args).result()
 
 
-def _iter_checked_candidates(candidates, check, cache, budget):
+def _iter_checked_candidates(candidates, check, cache, budget, remaining_quota=None):
     """Check small windows concurrently; retain search order and stop at the budget.
 
     Only plain candidate dictionaries cross thread boundaries, never a search Page.
@@ -54,10 +54,13 @@ def _iter_checked_candidates(candidates, check, cache, budget):
     width = profile_concurrency()
     exhausted = False
     while not exhausted:
+        window_width = min(width, max(0, remaining_quota())) if remaining_quota else width
+        if not window_width:
+            return
         window = []
         pending = []
         keys = set()
-        while len(window) < width:
+        while len(window) < window_width:
             try:
                 candidate = next(remaining)
             except StopIteration:
@@ -93,14 +96,14 @@ def _iter_checked_candidates(candidates, check, cache, budget):
         yield from window
 
 
-def _iter_topic_checked_candidates(candidates, cache, budget, topic):
+def _iter_topic_checked_candidates(candidates, cache, budget, topic, remaining_quota=None):
     """Verify topics concurrently within each bounded profile window.
 
     Keep raw profile snapshots in the shared cache; topic decisions belong to
     the current keyword. AI work does not hold a browser semaphore slot.
     """
     profiles = iter(_iter_checked_candidates(
-        candidates, _verify_tiktok_candidate_followers, cache, budget,
+        candidates, _verify_tiktok_candidate_followers, cache, budget, remaining_quota,
     ))
 
     def check(candidate):
@@ -122,7 +125,13 @@ def _iter_topic_checked_candidates(candidates, cache, budget, topic):
         except TopicVerificationUnavailable:
             return candidate, None
 
-    while window := list(islice(profiles, profile_concurrency())):
+    while True:
+        width = profile_concurrency()
+        if remaining_quota:
+            width = min(width, max(0, remaining_quota()))
+        window = list(islice(profiles, width))
+        if not window:
+            return
         with ThreadPoolExecutor(max_workers=len(window)) as pool:
             futures = [pool.submit(copy_context().run, check, candidate) for candidate in window]
             results = [future.result() for future in futures]
@@ -283,6 +292,7 @@ def _search_indexed_tiktok_candidates(
                         for candidate, topic_match in _iter_topic_checked_candidates(
                             prepared, checked_profiles, budget - checked,
                             f"{requested_category or ''}; {keyword}",
+                            remaining_quota=lambda: min(max_total - len(found), max_per_keyword - count),
                         ):
                             key = candidate["username"].casefold()
                             username = candidate["username"]
@@ -498,6 +508,7 @@ def search_new_tiktok_candidates(
                                 prepared, checked_profiles,
                                 min(verification_budget - verified_count, source_budget - kw_verified_count),
                                 topic,
+                                remaining_quota=lambda: min(max_total - len(discovered), max_per_keyword - kw_count),
                             ):
                                 key = cand["username"].strip().lstrip("@").casefold()
                                 added = len(checked_profiles) - cache_size

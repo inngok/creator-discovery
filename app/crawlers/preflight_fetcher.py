@@ -100,7 +100,8 @@ def fetch_tiktok_ssr_raw_data(
     - Trả về dictionary dữ liệu SSR đã được parse kèm mảng itemList video.
     """
     fast_mode = _fast_discovery_mode.get()
-    target_posts = max_posts if max_posts is not None else (18 if fast_mode else 60)
+    # Live ingestion consumes at most 12 posts from this verified snapshot.
+    target_posts = max_posts if max_posts is not None else (12 if fast_mode else 60)
     scroll_limit = max_scrolls if max_scrolls is not None else (2 if fast_mode else 8)
     clean_user = username.strip().removeprefix("@")
     if "tiktok.com" in clean_user:

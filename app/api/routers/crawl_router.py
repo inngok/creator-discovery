@@ -1,4 +1,5 @@
 import asyncio
+import time
 from typing import Any, Optional
 from fastapi import APIRouter, HTTPException, Depends, Header
 from pydantic import BaseModel, ConfigDict, Field
@@ -473,6 +474,7 @@ async def test_scrape_koc(req: TestScrapeRequest, x_service_key: Optional[str] =
     description="Cào trực tiếp nhiều KOC trong 1 lượt theo ngành hàng (Taxonomy) hoặc theo danh sách nhập vào.",
 )
 async def batch_crawl_kocs(req: BatchCrawlRequest) -> dict:
+    started_at = time.perf_counter()
     target_candidates: list[dict[str, Any]] = []
 
     rejected_candidates: list[dict[str, Any]] = []
@@ -526,6 +528,7 @@ async def batch_crawl_kocs(req: BatchCrawlRequest) -> dict:
         )
         for c in target_candidates
     }
+    discovery_ms = round((time.perf_counter() - started_at) * 1000, 2)
     excluded_results = [
         item
         for item in rejected_candidates
@@ -559,6 +562,8 @@ async def batch_crawl_kocs(req: BatchCrawlRequest) -> dict:
                     "success_count": 0,
                     "failed_count": 0,
                     "avg_latency_ms": 0.0,
+                    "discovery_ms": discovery_ms,
+                    "total_elapsed_ms": round((time.perf_counter() - started_at) * 1000, 2),
                     "discovery_status": "NO_MATCHES",
                 },
                 "results": excluded_results,
@@ -636,6 +641,8 @@ async def batch_crawl_kocs(req: BatchCrawlRequest) -> dict:
             "success_count": success_count,
             "failed_count": failed_count,
             "avg_latency_ms": avg_latency,
+            "discovery_ms": discovery_ms,
+            "total_elapsed_ms": round((time.perf_counter() - started_at) * 1000, 2),
         },
         "results": results,
         "metrics": metrics_tracker.get_metrics_summary(),

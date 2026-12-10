@@ -13,6 +13,30 @@ from app.crawlers import tiktok_discovery as discovery
 
 
 class CrawlParallelismTest(unittest.TestCase):
+    def test_small_quota_checks_only_missing_profiles_and_topics(self):
+        checked, topics, accepted = [], [], []
+        candidates = [{"username": str(i)} for i in range(10)]
+
+        def verify(candidate):
+            checked.append(candidate["username"])
+            return True
+
+        def topic(candidate, requested_topic):
+            topics.append(candidate["username"])
+            return candidate["username"] != "0"
+
+        with patch.dict(os.environ, {"CRAWL_PROFILE_CONCURRENCY": "3"}), \
+             patch.object(discovery, "_run_profile_check", side_effect=lambda check, c: verify(c)), \
+             patch.object(discovery, "_trending_matches_topic", side_effect=topic):
+            for candidate, matched in discovery._iter_topic_checked_candidates(
+                candidates, {}, 10, "travel", remaining_quota=lambda: 2 - len(accepted),
+            ):
+                if matched:
+                    accepted.append(candidate["username"])
+        self.assertEqual(accepted, ["1", "2"])
+        self.assertEqual(sorted(checked), ["0", "1", "2"])
+        self.assertEqual(sorted(topics), ["0", "1", "2"])
+
     def test_topic_checks_overlap_keep_order_and_propagate_progress(self):
         barrier = threading.Barrier(3)
         events = []

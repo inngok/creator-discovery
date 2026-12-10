@@ -1,4 +1,5 @@
 import unittest
+import time
 from contextlib import ExitStack
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -11,6 +12,41 @@ from app.services.live_sync_service import sync_creator_to_java_backend
 
 
 class LiveIngestStatusTest(unittest.TestCase):
+    def test_verified_topic_skips_duplicate_ai_review_but_invalid_evidence_does_not(self):
+        from app.services import live_crawl_service as live
+        from unittest.mock import Mock
+
+        profile = dict(author_id="123", unique_id="fixture", display_name="Fixture",
+                       followers=25000, following=0, heart_count=0, video_count=5,
+                       bio="Review", avatar_url="", is_verified=False,
+                       profile_url="https://www.tiktok.com/@fixture", latency_ms=10)
+        posts = [{"platformPostId": str(i), "caption": f"Review kem chống nắng số {i}"}
+                 for i in range(5)]
+        for valid in (True, False):
+            with self.subTest(valid=valid), ExitStack() as stack:
+                snapshot = dict(platform="TIKTOK", username="fixture", profile=profile,
+                                posts=posts, verified_at=time.time(), topic_auto_accept={
+                                    "creator_type": "KOC", "confidence": 0.9,
+                                    "evidence": [{"postId": p["platformPostId"],
+                                                  "quote": p["caption"] if valid else "invented evidence"}
+                                                 for p in posts[:2]]})
+                repo = stack.enter_context(patch.object(live, "staging_repo"))
+                repo.get_candidate.return_value = None
+                stack.enter_context(patch.object(live, "fetch_raw_creator_profile", side_effect=AssertionError("refetch")))
+                stack.enter_context(patch.object(live.RuleEngine, "evaluate", return_value=RuleDecisionResult(
+                    decision=Decision.NEEDS_MANAGER_REVIEW, primary_type="UNKNOWN")))
+                review = stack.enter_context(patch("app.services.ai_candidate_review.review_candidate",
+                    return_value=RuleDecisionResult(decision=Decision.NEEDS_MANAGER_REVIEW, primary_type="UNKNOWN")))
+                stack.enter_context(patch.dict("sys.modules", {"app.ai.analyzer": SimpleNamespace(get_llm_enrichment=Mock())}))
+                stack.enter_context(patch.object(live, "append_to_crawled_results"))
+                stack.enter_context(patch.object(live, "metrics_tracker"))
+                sync = stack.enter_context(patch.object(live, "sync_creator_to_java_backend",
+                    side_effect=lambda **kw: (True, None, kw["decision_result"])))
+                result = live.crawl_single_koc_live("fixture", verified_snapshot=snapshot)
+                self.assertEqual(review.call_count, 0 if valid else 1)
+                self.assertTrue(result["database_synced"])
+                sync.assert_called_once()
+
     def run_sync(self, receipt, staging_error=False):
         profile = {'unique_id': 'skincarecungquin', 'author_id': '6578074642215862273',
                    'display_name': 'Quin', 'profile_url': 'https://www.tiktok.com/@skincarecungquin',

@@ -35,3 +35,12 @@ time: provider timeouts and search navigation can still make a job take minutes.
 Deployment prints memory/CPU capacity and checks the *running* worker's reported
 pool concurrency through `python -m scripts.check_worker_concurrency` after restart.
 No real social-media collection is started as part of this verification.
+
+Small discovery requests size each profile/topic window to the remaining output
+quota. A request for two creators starts with two checks; if one is rejected,
+the next window checks only the missing creator. Verification budgets and source
+fallbacks still apply. Fast verification collects up to 12 posts, matching the
+live ingestion sample. A valid, recent topic verdict with quoted post evidence
+is applied before the live crawler considers another AI review; enrichment and
+Java ingestion still run. Batch summaries expose `discovery_ms` and
+`total_elapsed_ms` alongside the existing profile-fetch latency metric.

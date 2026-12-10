@@ -152,6 +152,11 @@ def crawl_single_koc_live(username_or_url: str, platform: str = "TIKTOK",
         for p in recent_posts
     ]
     decision_result = RuleEngine.evaluate(profile_meta, previews)
+    # Discovery already verified creator type with quoted post evidence. Apply
+    # that verdict before deciding whether another AI opinion is needed.
+    decision_result = _apply_verified_topic_auto_accept(
+        decision_result, active_verified_snapshot
+    )
 
     # Nếu Rule Engine chưa chắc chắn (SKIP_INSUFFICIENT hoặc NEEDS_MANAGER_REVIEW) và có bài đăng, xin ý kiến AI Reviewer
     if decision_result.decision in {

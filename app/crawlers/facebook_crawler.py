@@ -46,14 +46,11 @@ def parse_stat_number(val_str: str) -> int:
 
 def clean_facebook_username(username: str) -> str:
     """Chuẩn hóa đường link hoặc username Facebook."""
-    username = username.strip()
-    if "facebook.com" in username:
-        match = re.search(
-            r"facebook\.com/(?:profile\.php\?id=(\d+)|([^/?&#]+))", username
-        )
-        if match:
-            username = match.group(1) if match.group(1) else match.group(2)
-    return username.strip().rstrip("/")
+    from app.core.profile_identifiers import normalize_profile_identifier
+    try:
+        return normalize_profile_identifier("FACEBOOK", username)
+    except ValueError:
+        return ""
 
 
 def _init_facebook_playwright_context(p) -> tuple[BrowserContext, None]:
@@ -196,15 +193,27 @@ def extract_facebook_posts(soup: BeautifulSoup, clean_slug: str, max_posts: int 
     return recent_posts
 
 
-def _crawl_facebook_profile_sync(username: str, *, metrics_only: bool = False) -> Optional[IngestPayload]:
-    clean_slug = clean_facebook_username(username)
-    if not clean_slug:
-        return None
+def _is_facebook_access_title(title: str) -> bool:
+    title = re.sub(r"\s*\|\s*Facebook\s*$", "", title, flags=re.IGNORECASE)
+    normalized = "".join(c for c in unicodedata.normalize("NFKD", title.casefold())
+                         if not unicodedata.combining(c)).replace("đ", "d")
+    normalized = re.sub(r"[|–—-]", " ", normalized)
+    normalized = " ".join(normalized.split())
+    return normalized in {
+        "", "facebook", "dang nhap vao facebook", "dang nhap facebook",
+        "facebook dang nhap hoac dang ky", "log in to facebook", "log into facebook",
+        "facebook log in or sign up", "log in", "login", "checkpoint",
+        "content not found", "this content isn't available right now",
+        "this content is not available right now", "noi dung nay hien khong kha dung",
+    }
 
-    if clean_slug.isdigit():
-        url = f"https://www.facebook.com/profile.php?id={clean_slug}"
-    else:
-        url = f"https://www.facebook.com/{clean_slug}"
+
+def _crawl_facebook_profile_sync(username: str, *, metrics_only: bool = False) -> Optional[IngestPayload]:
+    from app.core.profile_identifiers import facebook_profile_reference
+    try:
+        clean_slug, url = facebook_profile_reference(username)
+    except ValueError:
+        return None
 
     with sync_playwright() as p:
         context, state_path = _init_facebook_playwright_context(p)
@@ -253,7 +262,7 @@ def _crawl_facebook_profile_sync(username: str, *, metrics_only: bool = False) -
             followers = extract_facebook_followers(raw_bio, page_text)
 
             # Fallback sang m.facebook.com nếu trang desktop bị chặn hoặc không bóc được followers
-            if (not metrics_only and followers == 0) or "login" in page.url.lower():
+            if (not metrics_only and (followers == 0 or _is_facebook_access_title(display_name))) or "login" in page.url.lower():
                 logger.info(f"[Facebook Crawler] Fallback mở mobile URL: https://m.facebook.com/{clean_slug}")
                 m_url = f"https://m.facebook.com/profile.php?id={clean_slug}" if clean_slug.isdigit() else f"https://m.facebook.com/{clean_slug}"
                 try:
@@ -268,13 +277,19 @@ def _crawl_facebook_profile_sync(username: str, *, metrics_only: bool = False) -
                             followers = m_followers
                             raw_bio = m_bio
                     m_og_title = m_soup.find("meta", property="og:title")
-                    if m_og_title and m_og_title.get("content") and display_name == clean_slug:
+                    if (m_og_title and m_og_title.get("content")
+                            and not _is_facebook_access_title(m_og_title["content"])
+                            and (display_name == clean_slug or _is_facebook_access_title(display_name))):
                         display_name = m_og_title.get("content")
                     m_og_img = m_soup.find("meta", property="og:image")
                     if m_og_img and m_og_img.get("content") and not avatar_url:
                         avatar_url = m_og_img.get("content")
                 except Exception as m_err:
                     logger.warning(f"[Facebook Crawler] Lỗi khi fallback sang mobile: {m_err}")
+
+            if not metrics_only and _is_facebook_access_title(display_name):
+                logger.warning("[Facebook Crawler] Access page title; refusing an unverified profile.")
+                return None
 
             # Loại bỏ tiền tố thống kê tự sinh của Facebook
             clean_bio = re.sub(

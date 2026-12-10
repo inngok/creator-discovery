@@ -264,12 +264,11 @@ def search_new_instagram_candidates(
             sources = [(kw, "hashtag", "https://www.instagram.com/explore/tags/" + urllib.parse.quote(tag, safe="") + "/")
                        for kw in terms for tag in _instagram_hashtags(kw)]
             # All native hashtag pages run before any external search provider.
-            for provider in ("Google", "DuckDuckGo", "Bing"):
+            for provider in ("Google", "DuckDuckGo"):
                 for kw in terms:
                     query = urllib.parse.quote(f'site:instagram.com "{kw}" Vietnam -inurl:p -inurl:reel -inurl:explore')
                     url = {"Google": f"https://www.google.com/search?q={query}&num=25&hl=vi&gl=vn",
-                           "DuckDuckGo": f"https://html.duckduckgo.com/html/?q={query}",
-                           "Bing": f"https://www.bing.com/search?q={query}&count=25"}[provider]
+                           "DuckDuckGo": f"https://html.duckduckgo.com/html/?q={query}"}[provider]
                     sources.append((kw, provider, url))
             for kw, source, url in sources:
                 if len(discovered) >= max_total or checks >= budget:

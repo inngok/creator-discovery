@@ -7,6 +7,7 @@ load_dotenv()
 
 from app.workers import crawl_pacing  # noqa: F401
 from app.core.crawl_concurrency import worker_concurrency
+from app.core.discovery_limits import daily_discovery_limit
 
 redis_url = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 
@@ -58,13 +59,13 @@ app.conf.beat_schedule = {
             hour=2, minute=0, day_of_week="sun"
         ),
     },
-    # 2. Tự động cào KOC MỚI hàng ngày lúc 3h sáng (tối đa 100 KOC mới)
+    # 2. Cào mới lúc 3h sáng; hạn mức có thể chỉnh qua DAILY_DISCOVERY_MAX_NEW.
     "daily-auto-discover-new-kocs": {
         "task": "app.workers.tasks.weekly_discover_new_creators_task",
         "schedule": crontab(
             hour=3, minute=0
         ),
-        "args": (100,),  # Tìm tối đa 100 KOC mới mỗi ngày
+        "args": (daily_discovery_limit(),),
         "kwargs": {"trigger_source": "scheduled"},
     },
     # 3. Tự động cào lại (refresh) KOC CŨ ĐÃ CÓ TRONG DB hàng ngày lúc 4h sáng (100 KOC cũ nhất xoay vòng)

@@ -10,7 +10,7 @@ from app.services.category_discovery_service import CategoryDiscoveryService
 class FacebookHuntRegressionTest(unittest.TestCase):
     @patch("app.crawlers.facebook_discovery.sync_playwright")
     @patch("app.crawlers.facebook_crawler._init_facebook_playwright_context")
-    def test_all_keyword_hashtags_precede_pages_and_bing(self, initialize, playwright):
+    def test_all_keyword_hashtags_precede_pages(self, initialize, playwright):
         from unittest.mock import MagicMock
         from app.crawlers.facebook_discovery import search_new_facebook_candidates
         context = MagicMock()
@@ -110,6 +110,46 @@ class FacebookHuntRegressionTest(unittest.TestCase):
         self.assertEqual(rows[1]["profile_url"], "https://www.facebook.com/profile.php?id=123456")
         self.assertTrue(all(row["followers"] == 0 for row in rows))
 
+    def test_people_and_numeric_profile_links_are_search_authors(self):
+        from app.crawlers.search_extractor import (
+            extract_facebook_hashtag_candidates, extract_facebook_search_card_candidates,
+        )
+        html = '''<div role="article"><h2>
+            <a href="/people/Tech-Creator/61578040316052/?ref=feed">Tech Creator</a>
+            <a href="/profile.php?id=61578040316052">Same creator</a>
+            <a href="/profile.php?id=61578040316053">Second creator</a>
+            <a href="https://evil.test/facebook.com/imposter">Fake</a>
+            <a href="/people/Tech-Creator/61578040316052/posts/123">Post</a>
+            </h2></div>'''
+        for extractor in (extract_facebook_hashtag_candidates, extract_facebook_search_card_candidates):
+            with self.subTest(extractor=extractor.__name__):
+                rows = extractor(html)
+                self.assertEqual([r["username"] for r in rows], ["61578040316052", "61578040316053"])
+                self.assertEqual(rows[0]["profile_url"], "https://www.facebook.com/people/Tech-Creator/61578040316052/")
+
+    @patch("app.crawlers.facebook_discovery.sync_playwright")
+    @patch("app.crawlers.facebook_crawler._init_facebook_playwright_context")
+    def test_rejected_first_author_does_not_stop_scrolling_for_replacement(self, initialize, playwright):
+        from unittest.mock import MagicMock
+        from app.crawlers.facebook_discovery import search_new_facebook_candidates
+        context = MagicMock()
+        initialize.return_value = (context, None)
+        page = context.new_page.return_value
+        page.url = "https://www.facebook.com/hashtag/tech"
+        page.goto.return_value.status = 200
+        page.content.side_effect = [
+            '<div role="article"><h2><a href="/tiny.creator">Tiny</a></h2></div>',
+            '<div role="article"><h2><a href="/real.creator">Real</a></h2></div>',
+        ]
+        with patch("app.crawlers.facebook_discovery.Stealth"), \
+             patch("app.crawlers.facebook_crawler.dismiss_facebook_dialogs"), \
+             patch("app.crawlers.facebook_discovery.verify_discovery_profile", side_effect=[False, True]) as verify:
+            rows = search_new_facebook_candidates(["tech"], max_total=1)
+        self.assertEqual([r["username"] for r in rows], ["real.creator"])
+        self.assertEqual(verify.call_count, 2)
+        page.mouse.wheel.assert_called_once()
+        page.goto.assert_called_once()
+
     @patch("app.crawlers.facebook_discovery.sync_playwright")
     @patch("app.crawlers.facebook_crawler._init_facebook_playwright_context")
     def test_public_hashtag_works_without_login_state(self, initialize, playwright):
@@ -130,7 +170,7 @@ class FacebookHuntRegressionTest(unittest.TestCase):
 
     @patch("app.crawlers.facebook_discovery.sync_playwright")
     @patch("app.crawlers.facebook_crawler._init_facebook_playwright_context")
-    def test_bing_fallback_finds_public_page_when_facebook_search_requires_login(self, initialize, playwright):
+    def test_blocked_native_search_never_falls_back_to_bing(self, initialize, playwright):
         from unittest.mock import MagicMock
         from app.crawlers.discovery_crawler import search_new_facebook_candidates
         context = MagicMock()
@@ -152,10 +192,13 @@ class FacebookHuntRegressionTest(unittest.TestCase):
         page.goto.side_effect = navigate
         with patch("app.crawlers.facebook_discovery.Stealth"), patch(
                 "app.crawlers.facebook_crawler.dismiss_facebook_dialogs"):
-            rows = search_new_facebook_candidates(["food"], max_total=1)
+            from app.crawlers.facebook_discovery import FacebookDiscoveryError
+            with self.assertRaises(FacebookDiscoveryError):
+                search_new_facebook_candidates(["food"], max_total=1)
 
-        self.assertEqual([row["username"] for row in rows], ["saigon.food.creator"])
-        self.assertTrue(any("bing.com/search" in call.args[0] for call in page.goto.call_args_list))
+        self.assertTrue(page.goto.called)
+        self.assertTrue(all(call.args[0].startswith("https://www.facebook.com/")
+                            for call in page.goto.call_args_list))
 
     def test_stat_units_and_grouping(self):
         for text, expected in [("914", 914), ("914.000", 914000), ("914,000", 914000),

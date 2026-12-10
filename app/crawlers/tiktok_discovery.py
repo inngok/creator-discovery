@@ -245,7 +245,6 @@ def _search_indexed_tiktok_candidates(
                 urls.extend((
                     f"https://www.google.com/search?q={query}&num=20",
                     f"https://html.duckduckgo.com/html/?q={query}",
-                    f"https://www.bing.com/search?q={query}&count=20",
                 ))
                 for url in urls:
                     source = urllib.parse.urlsplit(url).netloc or "hashtag"
@@ -606,7 +605,7 @@ def search_new_tiktok_candidates(
 
     if not discovered:
         report_crawl_progress(
-            "TikTok: đang thử Google, DuckDuckGo và Bing làm nguồn tìm kiếm dự phòng.",
+            "TikTok: đang thử Google và DuckDuckGo làm nguồn tìm kiếm dự phòng.",
             platform="TIKTOK",
             stage="indexed_fallback",
         )

@@ -174,25 +174,21 @@ class TestInstagramDiscovery(unittest.TestCase):
 
     @patch("app.crawlers.instagram_discovery._verify_instagram_candidate", return_value=True)
     @patch("app.crawlers.instagram_discovery.sync_playwright")
-    def test_bing_fallback_recovers_when_google_and_duckduckgo_are_blocked(self, mock_playwright, mock_verify):
+    def test_blocked_providers_do_not_fall_back_to_bing(self, mock_playwright, mock_verify):
         playwright = mock_playwright.return_value.__enter__.return_value
         page = playwright.chromium.launch.return_value.new_context.return_value.new_page.return_value
-        page.goto.side_effect = [
-            SimpleNamespace(status=403),  # Native hashtag
-            SimpleNamespace(status=403),
-            SimpleNamespace(status=403),
-            SimpleNamespace(status=200),
-        ]
+        page.goto.return_value = SimpleNamespace(status=403)
         page.content.return_value = """
         <div><a href="https://www.instagram.com/foodie_saigon/">Foodie Saigon</a>
         <span>85K followers. Vietnam food reviews.</span></div>
         """
 
-        candidates = search_new_instagram_candidates(["food"], max_total=1)
+        from app.crawlers.instagram_discovery import InstagramDiscoveryError
+        with self.assertRaises(InstagramDiscoveryError):
+            search_new_instagram_candidates(["food"], max_total=1)
 
-        self.assertEqual([candidate["username"] for candidate in candidates], ["foodie_saigon"])
-        self.assertIn("bing.com/search", page.goto.call_args_list[-1].args[0])
-        mock_verify.assert_called_once()
+        self.assertFalse(any("bing.com" in call.args[0] for call in page.goto.call_args_list))
+        mock_verify.assert_not_called()
 
     @patch("app.crawlers.discovery_crawler.search_new_instagram_candidates")
     @patch("app.workers.tasks.staging_repo.get_candidate")
@@ -212,8 +208,8 @@ class TestInstagramDiscovery(unittest.TestCase):
         self.assertEqual(summary["total_candidates_scanned"], 2)
         self.assertEqual(summary["new_kocs_enqueued"], 2)
         self.assertEqual(mock_delay.call_count, 2)
-        mock_delay.assert_any_call("INSTAGRAM", "ig_koc_1")
-        mock_delay.assert_any_call("INSTAGRAM", "ig_koc_2")
+        mock_delay.assert_any_call("INSTAGRAM", "ig_koc_1", trigger_source="unknown")
+        mock_delay.assert_any_call("INSTAGRAM", "ig_koc_2", trigger_source="unknown")
 
 
 if __name__ == "__main__":

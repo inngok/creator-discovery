@@ -380,6 +380,14 @@ def weekly_discover_new_creators_task(
     - LOẠI BỎ 100% KOC CŨ ĐÃ CÓ TRONG HỆ THỐNG (Chỉ chọn KOC mới toanh).
     """
     target_platform = (platform or "ALL").strip().upper()
+    if trigger_source == "scheduled":
+        from app.core.discovery_limits import daily_discovery_limit
+        # Apply again in the worker: an old Beat message may still request 100.
+        max_new_kocs = min(max_new_kocs, daily_discovery_limit())
+        if max_new_kocs <= 0:
+            return {"status": "SKIPPED", "reason": "DAILY_DISCOVERY_DISABLED",
+                    "total_candidates_scanned": 0, "new_kocs_enqueued": 0,
+                    "old_kocs_skipped": 0, "platform_errors": {}}
     logger.info(
         f"[WEEKLY DISCOVERY] Bắt đầu luồng cào tự động tìm KOC MỚI ({target_platform}) (Tối đa {max_new_kocs} KOC)..."
     )
@@ -402,14 +410,17 @@ def weekly_discover_new_creators_task(
         platform_errors: dict[str, str] = {}
 
         for plat_name in selected_platforms:
+            remaining = max_new_kocs - len(candidates)
+            if trigger_source == "scheduled" and remaining <= 0:
+                break
             runner_fn = discovery_runners.get(plat_name)
             if not runner_fn:
                 continue
             try:
                 found = runner_fn(
                     keywords=search_keywords,
-                    max_per_keyword=8,
-                    max_total=max_new_kocs * 2,
+                    max_per_keyword=min(8, remaining) if trigger_source == "scheduled" else 8,
+                    max_total=remaining if trigger_source == "scheduled" else max_new_kocs * 2,
                 )
                 candidates.extend(found)
             except Exception as plat_err:

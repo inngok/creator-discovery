@@ -27,6 +27,26 @@ class FacebookDiscoveryError(RuntimeError):
     """Facebook search could not be accessed; not an empty result set."""
 
 
+def _iter_facebook_search_candidates(page, extractor, first_candidates):
+    """Keep scrolling after rejected leads; stop when the caller fills its quota."""
+    seen = set()
+    candidates = first_candidates
+    idle = 0
+    for viewport in range(7):
+        fresh = [c for c in candidates if c["username"].casefold() not in seen]
+        for candidate in fresh:
+            key = candidate["username"].casefold()
+            if key not in seen:
+                seen.add(key)
+                yield candidate
+        idle = 0 if fresh else idle + 1
+        if viewport == 6 or idle >= 2:
+            return
+        page.mouse.wheel(0, 1500)
+        page.wait_for_timeout(1500)
+        candidates = extractor(page.content())
+
+
 def search_new_facebook_candidates(
     keywords: list[str], max_per_keyword: int = 10, max_total: int = 30,
     requested_category: str | None = None,
@@ -79,11 +99,9 @@ def search_new_facebook_candidates(
                 for tag in dict.fromkeys([plain_hashtag, hashtag]):
                     searches.append((keyword, f"https://www.facebook.com/hashtag/{urllib.parse.quote(tag)}", True))
                 searches.append((keyword, f"https://www.facebook.com/search/pages/?q={urllib.parse.quote(keyword)}", False))
-                bing_query = f"site:facebook.com {keyword}"
-                searches.append((keyword, f"https://www.bing.com/search?q={urllib.parse.quote(bing_query)}&count=25", None))
 
-            # Try hashtags for every requested term before Pages or external indexes.
-            searches.sort(key=lambda search: 0 if search[2] is True else (1 if search[2] is False else 2))
+            # Only native Facebook sources; external indexes produced unrelated leads.
+            searches.sort(key=lambda search: 0 if search[2] else 1)
             searches = deque(searches)
             while searches:
                 kw, search_url, is_hashtag = searches.popleft()
@@ -93,9 +111,7 @@ def search_new_facebook_candidates(
                     continue
 
                 logger.info(f"[DISCOVERY FB] Đang quét từ khóa Facebook: '{kw}'...")
-                source = "Bing" if "bing.com" in search_url else (
-                    "hashtag" if is_hashtag else "Pages"
-                )
+                source = "hashtag" if is_hashtag else "Pages"
                 report_crawl_progress(
                     f"Facebook: đang tìm '{kw}' trên {source}.",
                     platform="FACEBOOK",
@@ -116,22 +132,13 @@ def search_new_facebook_candidates(
                     extractor = (extract_facebook_hashtag_candidates if is_hashtag is True
                                  else extract_facebook_search_card_candidates)
                     candidates = extractor(page.content())
-                    # Thu thập trước mỗi lần cuộn trang
-                    for _ in range(6):
-                        if len({candidate["username"].casefold() for candidate in candidates}
-                               - seen_usernames) >= min(max_per_keyword - keyword_counts.get(kw, 0),
-                                                       max_total - len(discovered)):
-                            break
-                        page.mouse.wheel(0, 1500)
-                        page.wait_for_timeout(1500)
-                        candidates.extend(extractor(page.content()))
 
                     if not candidates and page.locator('input[type="password"]:visible').count():
                         raise FacebookDiscoveryError("Facebook yêu cầu đăng nhập và không trả về tác giả công khai.")
                     accessible_pages += 1
                     kw_count = keyword_counts.get(kw, 0)
 
-                    for cand in candidates:
+                    for cand in _iter_facebook_search_candidates(page, extractor, candidates):
                         username = cand.get("username", "").strip()
                         if not username or username.lower() in seen_usernames:
                             continue
@@ -148,8 +155,7 @@ def search_new_facebook_candidates(
                             continue
 
                         cand["platform"] = "FACEBOOK"
-                        cand["source"] = "FACEBOOK_HASHTAG" if is_hashtag is True else (
-                            "FACEBOOK_PAGES" if is_hashtag is False else "BING")
+                        cand["source"] = "FACEBOOK_HASHTAG" if is_hashtag else "FACEBOOK_PAGES"
                         cand["search_keyword"] = kw
                         cand["requested_category"] = requested_category
                         if profile_checks >= verification_budget:

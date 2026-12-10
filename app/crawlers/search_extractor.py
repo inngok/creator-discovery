@@ -103,6 +103,8 @@ def extract_facebook_search_card_candidates(html: str) -> list[dict]:
     Tận dụng toàn bộ metadata SSR và thẻ hiển thị trên search page.
     """
     soup = BeautifulSoup(html, "html.parser")
+    from urllib.parse import urljoin
+    from app.core.profile_identifiers import facebook_profile_reference
     candidates = []
     seen_slugs = set()
 
@@ -111,12 +113,9 @@ def extract_facebook_search_card_candidates(html: str) -> list[dict]:
         if not href or href.startswith("#") or href.startswith("javascript:"):
             continue
 
-        clean = href.split("?")[0].rstrip("/")
-        if "facebook.com/" in clean:
-            slug = clean.split("facebook.com/")[-1].strip()
-        elif clean.startswith("/"):
-            slug = clean.lstrip("/").strip()
-        else:
+        try:
+            slug, profile_url = facebook_profile_reference(urljoin("https://www.facebook.com/", href))
+        except ValueError:
             continue
 
         if not slug or "/" in slug:
@@ -151,7 +150,7 @@ def extract_facebook_search_card_candidates(html: str) -> list[dict]:
             "display_name": display_name,
             "bio_snippet": bio_snippet,
             "followers": followers,
-            "profile_url": f"https://www.facebook.com/{slug}",
+            "profile_url": profile_url,
             "platform": "FACEBOOK",
         })
 
@@ -160,7 +159,8 @@ def extract_facebook_search_card_candidates(html: str) -> list[dict]:
 
 def extract_facebook_hashtag_candidates(html: str) -> list[dict]:
     """Read post authors, excluding commenters and navigation links."""
-    from urllib.parse import urljoin, urlsplit, parse_qs
+    from urllib.parse import urljoin, urlsplit
+    from app.core.profile_identifiers import facebook_profile_reference
 
     soup = BeautifulSoup(html, "html.parser")
     candidates = []
@@ -170,18 +170,12 @@ def extract_facebook_hashtag_candidates(html: str) -> list[dict]:
             parsed = urlsplit(urljoin("https://www.facebook.com/", anchor["href"]))
             if parsed.hostname not in {"facebook.com", "www.facebook.com", "m.facebook.com"}:
                 continue
-            slug = parsed.path.strip("/")
-            if slug == "profile.php":
-                username = parse_qs(parsed.query).get("id", [""])[0]
-                if not username.isdigit():
-                    continue
-                profile_url = f"https://www.facebook.com/profile.php?id={username}"
-            else:
-                username = slug
-                if (slug.lower() in FACEBOOK_EXCLUDED_SLUGS
-                        or not re.fullmatch(r"[a-zA-Z0-9._-]{3,}", slug)):
-                    continue
-                profile_url = f"https://www.facebook.com/{username}"
+            try:
+                username, profile_url = facebook_profile_reference(parsed.geturl())
+            except ValueError:
+                continue
+            if username.casefold() in FACEBOOK_EXCLUDED_SLUGS:
+                continue
             if username.casefold() in seen:
                 continue
             seen.add(username.casefold())

@@ -15,6 +15,16 @@ def ack(status="SUCCESS"):
 
 
 class JavaIngestReceiptTest(unittest.TestCase):
+    def test_update_receipt_preserves_identity_and_freshness(self):
+        response = httpx.Response(200, json={"success": True, "data": {
+            "status": "SUCCESS", "creatorId": "existing-id", "metricId": "same-metric",
+            "operation": "UPDATED", "freshnessStatus": "FRESH"}})
+        with patch("app.clients.java_client.httpx.post", return_value=response):
+            result = JavaClient().ingest_creator({"crawlRunId": "refresh"})
+        self.assertTrue(result.saved)
+        self.assertEqual((result.operation, result.freshness_status, result.creator_id),
+                         ("UPDATED", "FRESH", "existing-id"))
+
     def setUp(self):
         self.client = JavaClient()
         self.payload = {"crawlRunId": "CR-test", "platform": "TIKTOK", "userName": "@skincarecungquin"}

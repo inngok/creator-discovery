@@ -19,6 +19,8 @@ class IngestionResult:
     http_status: int | None = None
     creator_id: str | None = None
     metric_id: str | None = None
+    operation: str | None = None
+    freshness_status: str | None = None
 
     @property
     def saved(self) -> bool:
@@ -77,7 +79,8 @@ class JavaClient:
                 if (isinstance(res_json, dict) and res_json.get("success") is True
                         and isinstance(data_obj, dict) and data_obj.get("status") == "REJECTED"):
                     return IngestionResult("REJECTED", "JAVA_INGEST_REJECTED", response.status_code,
-                                           data_obj.get("creatorId"), data_obj.get("metricId"))
+                                           data_obj.get("creatorId"), data_obj.get("metricId"),
+                                           data_obj.get("operation"), data_obj.get("freshnessStatus"))
                 if (not isinstance(res_json, dict) or res_json.get("success") is False or not isinstance(data_obj, dict)
                         or data_obj.get("status") not in {"SUCCESS", "SKIPPED"}
                         or not data_obj.get("creatorId") or not data_obj.get("metricId")):
@@ -85,7 +88,8 @@ class JavaClient:
                 logger.info("[INGEST] confirmed run=%s status=%s creator=%s metric=%s", run_id,
                             data_obj["status"], data_obj["creatorId"], data_obj.get("metricId"))
                 return IngestionResult("SAVED", http_status=response.status_code,
-                                       creator_id=data_obj["creatorId"], metric_id=data_obj.get("metricId"))
+                                       creator_id=data_obj["creatorId"], metric_id=data_obj.get("metricId"),
+                                       operation=data_obj.get("operation"), freshness_status=data_obj.get("freshnessStatus"))
             except httpx.RequestError as error:
                 uncertain = True
                 logger.warning("[INGEST] no acknowledgment run=%s attempt=%s error=%s elapsed_ms=%s",

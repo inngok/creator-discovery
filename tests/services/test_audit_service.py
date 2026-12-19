@@ -96,6 +96,14 @@ class TestAuditService(unittest.TestCase):
         self.assertGreater(result["newConfidence"], 0.6)
         self.assertTrue(result["hasEmbedding"])
         self.assertTrue(result["syncedToJava"])
+        self.assertEqual(result["ruleTrace"]["version"], result["ruleVersion"])
+        self.assertIn("BR05_AUTO_ACCEPT_KOC", result["ruleTrace"]["reasonCodes"])
+        self.assertEqual(result["ruleTrace"]["observed"]["review_post_count"], 5)
+        self.assertEqual(result["dataConfidenceBreakdown"]["score"], result["newConfidence"])
+        self.assertAlmostEqual(
+            sum(component["contribution"] for component in result["dataConfidenceBreakdown"]["components"]),
+            result["newConfidence"], places=2,
+        )
         mock_java.assert_called_once()
 
     @patch("app.services.audit_service.embedding_service.get_embedding")
@@ -196,9 +204,9 @@ class TestAuditService(unittest.TestCase):
         creator = {"platform": "TIKTOK", "username": "old_profile", "followers": 20000,
                    "observedAt": "2020-01-01T00:00:00Z",
                    "posts": [{"platformPostId": "1", "caption": "Personal post"}]}
-        with patch("app.services.audit_service.compute_data_confidence", return_value=0.5) as compute:
+        with patch("app.services.audit_service.explain_data_confidence", return_value={"score": 0.5}) as explain:
             self.service.audit_single_creator(creator, dry_run=True)
-        self.assertEqual(compute.call_args.kwargs["observed_at"], creator["observedAt"])
+        self.assertEqual(explain.call_args.kwargs["observed_at"], creator["observedAt"])
 
     def test_batch_review_cases_are_not_counted_as_valid_creators_or_junk(self):
         with patch.object(self.service, "fetch_creators_to_audit", return_value=[{}]), \
@@ -209,6 +217,9 @@ class TestAuditService(unittest.TestCase):
         self.assertEqual(summary["needsReviewCount"], 1)
         self.assertEqual(summary["junkOrShopCount"], 0)
         self.assertEqual(summary["validCreators"], 0)
+        self.assertFalse(summary["effectiveness"]["groundTruthAvailable"])
+        self.assertIsNone(summary["effectiveness"]["accuracy"])
+        self.assertIn("không phải độ chính xác", summary["cleanRateDefinition"])
 
     @patch("app.services.audit_service.AuditService.fetch_creators_to_audit")
     @patch("app.services.audit_service.AuditService.audit_single_creator")

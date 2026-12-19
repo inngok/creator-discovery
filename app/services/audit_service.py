@@ -6,13 +6,17 @@ from datetime import UTC, datetime
 from typing import Any, Optional
 
 from app.ai.creator_classifier import classify_creator_type_smart
-from app.ai.rules.rule_config import Decision, ProcessingStatus
+from app.ai.rules.rule_config import (
+    Decision, ProcessingStatus, MIN_POST_PREVIEWS,
+    MIN_FOLLOWERS_THRESHOLD, KOC_REVIEW_RATIO_THRESHOLD,
+    KOC_MIN_OPINION_POSTS, KOL_REPRESENTATIVE_RATIO_THRESHOLD,
+)
 from app.ai.rules.rule_engine import RuleEngine
 from app.ai.rules.signal_extractor import PostPreview, ProfileMetadata
 from app.ai.services.embedding_service import embedding_service
 from app.clients.java_client import java_client
 from app.core.candidate_staging import CandidateStagingRecord, staging_repo
-from app.core.confidence import compute_data_confidence
+from app.core.confidence import explain_data_confidence
 from app.core.fee_benchmark import get_estimated_fee
 from app.core.location_resolver import resolve_location
 from app.core.logger import setup_logger
@@ -377,7 +381,7 @@ class AuditService:
             needs_review = True
 
         # 5. Tính toán dataConfidence mới
-        new_confidence = compute_data_confidence(
+        confidence_inputs = dict(
             source_type="PUBLIC",
             observed_at=observed_at,
             avatar_url=avatar_url,
@@ -392,6 +396,8 @@ class AuditService:
             er=(sum((p.likes or 0) + (p.comments or 0) + (p.shares or 0) for p in recent_posts)
                 / max(len(recent_posts), 1) / followers * 100 if followers > 0 else 0.0),
         )
+        confidence_breakdown = explain_data_confidence(**confidence_inputs)
+        new_confidence = confidence_breakdown["score"]
 
         action_taken = "NO_ACTION"
 
@@ -475,9 +481,25 @@ class AuditService:
             "contentSummary": content_summary,
             "posts": [p.model_dump(mode="json") for p in recent_posts],
             "evidence": rule_result.evidence,
+            "ruleVersion": rule_result.rule_version,
+            "ruleTrace": {
+                "version": rule_result.rule_version,
+                "decision": rule_result.decision.value,
+                "reasonCodes": rule_result.reason_codes,
+                "matchedSignals": rule_result.matched_signals,
+                "observed": rule_result.evidence,
+                "thresholds": {
+                    "minimumPostsForKocKol": MIN_POST_PREVIEWS,
+                    "minimumFollowers": MIN_FOLLOWERS_THRESHOLD,
+                    "minimumKocReviewRatio": KOC_REVIEW_RATIO_THRESHOLD,
+                    "minimumKocOpinionPosts": KOC_MIN_OPINION_POSTS,
+                    "minimumKolEvidenceRatio": KOL_REPRESENTATIVE_RATIO_THRESHOLD,
+                },
+            },
             "followers": followers,
             "oldConfidence": old_confidence,
             "newConfidence": new_confidence,
+            "dataConfidenceBreakdown": confidence_breakdown,
             "oldType": creator_data.get("creatorType") or creator_data.get("creator_type") or "UNKNOWN",
             "oldCategory": creator_data.get("category"),
             "oldNiche": creator_data.get("niche"),
@@ -522,18 +544,25 @@ class AuditService:
         junk_count = 0
         review_count = 0
         proposed_count = 0
+        preserved_count = 0
+        insufficient_count = 0
 
         for cr in creators:
             res = self.audit_single_creator(cr, dry_run=dry_run, auto_quarantine=auto_quarantine,
                                             recheck_taxonomy=recheck_taxonomy)
             details.append(res)
-            if res.get("requiresHumanReview"):
+            if res.get("actionTaken") == "PRESERVED_MANAGER_DECISION":
+                preserved_count += 1
+            elif res.get("requiresHumanReview"):
                 proposed_count += 1
                 review_count += 1
+            elif res.get("status") in {"NEEDS_REVIEW", "PROPOSED_RECLASSIFICATION", "CONTENT_REVIEW_REQUIRED"}:
+                review_count += 1
+                insufficient_count += int(res.get("status") != "NEEDS_REVIEW")
+            elif res.get("status") == "SKIP_INSUFFICIENT":
+                insufficient_count += 1
             elif res.get("isJunk", False) or res.get("isJunkOrShop", False):
                 junk_count += 1
-            elif res.get("status") == "NEEDS_REVIEW":
-                review_count += 1
             elif res.get("verdict") == "KOL" or res.get("creatorType") == "KOL":
                 kol_count += 1
             else:
@@ -557,8 +586,19 @@ class AuditService:
             "junkOrShopCount": junk_count,
             "needsReviewCount": review_count,
             "proposedReclassificationCount": proposed_count,
+            "managerDecisionPreservedCount": preserved_count,
+            "insufficientEvidenceCount": insufficient_count,
             "cleanRate": clean_rate,
+            "cleanRateDefinition": "Tỷ lệ KOC/KOL trong mẫu được xử lý; không phải độ chính xác. Độ chính xác cần đối chiếu với nhãn chuẩn do người thẩm định gán.",
             "averageDataConfidence": avg_confidence,
+            "averageDataConfidenceDefinition": "Điểm tổng hợp nguồn, độ mới, độ đầy đủ và tính hợp lý của dữ liệu; không phải xác suất phân loại đúng.",
+            "effectiveness": {
+                "groundTruthAvailable": False,
+                "accuracy": None,
+                "precision": None,
+                "recall": None,
+                "note": "Báo cáo này đo kết quả sàng lọc của lô dữ liệu. Cần tập kiểm định được người gán nhãn độc lập để tính accuracy, precision và recall.",
+            },
             "filter": {
                 "limit": limit,
                 "offset": offset,

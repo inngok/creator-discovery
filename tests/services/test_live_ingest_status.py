@@ -69,11 +69,14 @@ class LiveIngestStatusTest(unittest.TestCase):
         return result, repo
 
     def test_save_receipt_does_not_approve_a_review_candidate(self):
-        (saved, error, decision), repo = self.run_sync(IngestionResult('SAVED', creator_id='creator', metric_id='metric'))
+        (saved, error, decision), repo = self.run_sync(IngestionResult('SAVED', creator_id='creator', metric_id='metric',
+            operation='UPDATED', freshness_status='FRESH'))
         self.assertTrue(saved)
         self.assertIsNone(error)
         self.assertEqual(decision.decision, Decision.NEEDS_MANAGER_REVIEW)
         self.assertEqual(decision.evidence['ingestion']['metric_id'], 'metric')
+        self.assertEqual(decision.evidence['ingestion']['operation'], 'UPDATED')
+        self.assertEqual(decision.evidence['ingestion']['freshness_status'], 'FRESH')
         self.assertEqual(repo.update_status_and_decision.call_args.kwargs['status'], ProcessingStatus.INGESTED)
 
     def test_uncertain_commit_is_not_recorded_as_failed_or_ingested(self):

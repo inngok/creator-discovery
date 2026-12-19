@@ -243,10 +243,22 @@ class SignalExtractor:
         evidence.raw_metrics = {
             "followers": profile.followers,
             "posts_count": len(posts),
+            "review_post_count": evidence.koc_review_post_count,
+            "opinion_post_count": evidence.koc_opinion_post_count,
+            "expertise_post_count": evidence.expertise_post_count,
+            "commercial_post_count": evidence.commercial_post_count,
+            "state_media_post_count": evidence.state_media_post_count,
+            "spam_catalog_post_count": evidence.spam_catalog_post_count,
             "review_ratio": round(evidence.review_post_ratio, 2),
             "commercial_ratio": round(evidence.commercial_post_ratio, 2),
             "expertise_ratio": round(evidence.expertise_post_ratio, 2),
-            "opinion_count": evidence.koc_opinion_post_count,
+            "has_commercial_bio": evidence.has_commercial_bio,
+            "has_creator_persona": evidence.has_creator_persona,
+            "has_review_bio": evidence.has_koc_review_bio,
+            "has_affiliate_link": evidence.has_affiliate_link,
+            "has_expertise_title": evidence.has_expertise_title,
+            "has_influence_signal": evidence.has_influence_signal,
+            "has_work_contact": evidence.has_work_contact,
         }
 
         return evidence

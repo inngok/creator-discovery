@@ -597,6 +597,8 @@ async def batch_crawl_kocs(req: BatchCrawlRequest) -> dict:
             logger.warning("Batch profile failed (%s): %s", c_plat, type(error).__name__)
             res = {"status": "error", "platform": c_plat, "username": c["username"],
                    "error": "Không lấy được dữ liệu công khai. Nguồn có thể đang chặn truy cập; thử lại sau."}
+        if c.get("search_keyword"):
+            res["search_keyword"] = c["search_keyword"]
         return c, c_plat, res
 
     async for c, c_plat, res in parallel_windows(enumerate(target_candidates, start=1), collect_profile):

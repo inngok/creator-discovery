@@ -102,13 +102,21 @@ class FacebookHuntRegressionTest(unittest.TestCase):
     def test_hashtag_extracts_authors_not_commenters_or_post_links(self):
         from app.crawlers.search_extractor import extract_facebook_hashtag_candidates
         html = '''<div role="article"><h2><a href="/food.creator?ref=feed">Food Creator</a></h2>
-            <a href="/commenter">Commenter</a><a href="/food.creator/posts/123">Post</a></div>
+            <div role="article"><h3><a href="/commenter">Commenter</a></h3></div><a href="/food.creator/posts/123">Post</a></div>
             <div role="article"><h3><a href="/profile.php?id=123456">Another creator</a></h3></div>
             <div role="article"><h2><a href="https://evil.example/facebook.com/fake">Fake</a></h2></div>'''
         rows = extract_facebook_hashtag_candidates(html)
         self.assertEqual([row["username"] for row in rows], ["food.creator", "123456"])
         self.assertEqual(rows[1]["profile_url"], "https://www.facebook.com/profile.php?id=123456")
         self.assertTrue(all(row["followers"] == 0 for row in rows))
+
+    def test_pages_ignore_navigation_and_nested_comments(self):
+        from app.crawlers.search_extractor import extract_facebook_search_card_candidates
+        html = """<nav><a href="/news.page">News</a></nav>
+            <main><div role="article"><h2><a href="/beauty.creator">Beauty</a></h2>
+            <div role="article"><h3><a href="/commenter">Commenter</a></h3></div></div></main>"""
+        rows = extract_facebook_search_card_candidates(html)
+        self.assertEqual([row["username"] for row in rows], ["beauty.creator"])
 
     def test_people_and_numeric_profile_links_are_search_authors(self):
         from app.crawlers.search_extractor import (

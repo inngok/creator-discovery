@@ -93,6 +93,34 @@ class TikTokDiscoveryOrderTest(unittest.TestCase):
         search.press.assert_called_once_with("Enter", timeout=10000)
         page.wait_for_url.assert_called_once_with("**/search**", wait_until="domcontentloaded", timeout=5000)
 
+    def test_form_timeout_retries_only_requested_search(self):
+        page = MagicMock()
+        page.url = "https://www.tiktok.com/search?q=skincare%20review"
+        with patch.object(discovery, "_submit_tiktok_search",
+                          side_effect=discovery.PlaywrightTimeoutError("covered")):
+            discovery._open_tiktok_discovery_page(page, "#skincare review")
+        page.goto.assert_called_once_with(page.url, wait_until="domcontentloaded", timeout=20000)
+
+    def test_login_wall_is_not_an_empty_search(self):
+        page = MagicMock()
+        page.title.return_value = "Log in | TikTok"
+        with self.assertRaisesRegex(discovery.TikTokDiscoveryError, "login"):
+            discovery._ensure_search_available(page, None)
+
+    def test_exhausted_budget_does_not_open_fallback_browser(self):
+        with patch.object(discovery, "sync_playwright") as browser, patch(
+            "app.services.crawled_result_service.get_crawled_tiktok_identifiers", return_value=set()
+        ):
+            self.assertEqual(discovery._search_indexed_tiktok_candidates(
+                ["beauty"], 5, 5, "BEAUTY", verification_budget=0), [])
+            browser.assert_not_called()
+
+    def test_wrong_search_query_is_rejected(self):
+        page = MagicMock()
+        page.url = "https://www.tiktok.com/search?q=news"
+        with self.assertRaises(discovery.TikTokDiscoveryError):
+            discovery._open_tiktok_discovery_page(page, "skincare review")
+
     def test_collapsed_search_is_opened_before_typing(self):
         page = MagicMock()
         page.locator.return_value.first.is_visible.return_value = False
@@ -135,6 +163,13 @@ class TikTokDiscoveryOrderTest(unittest.TestCase):
         self.assertEqual(results[0]["username"], "toptraveler")
         page.mouse.wheel.assert_not_called()
 
+    def test_like_counter_is_not_caption_evidence(self):
+        html = ('<div><a href="/@creator/video/123">27.4K</a><p>Review skincare</p></div>'
+                + self.card("other", "9890"))
+        rows = discovery._extract_trending_authors(html)
+        self.assertIn("Review skincare", rows[0]["topic_evidence_text"])
+        self.assertEqual(rows[1]["topic_evidence_text"], "")
+
     def test_neighbor_caption_is_not_attributed_to_unrelated_author(self):
         html = ('<section>' + self.card("unrelated", "Hi")
                 + self.card("traveler", "Travel guide to the mountains") + '</section>')
@@ -149,12 +184,16 @@ class TikTokDiscoveryOrderTest(unittest.TestCase):
         ], topic_match=lambda c, k: c["username"] == "traveler")
         self.assertEqual([c["username"] for c in results], ["traveler"])
 
-    def test_empty_search_uses_tiktok_trending(self):
-        results, page = self.search(["", "", "", self.card("trendingcreator", "Travel guide")])
-        self.assertEqual(results[0]["username"], "trendingcreator")
-        self.assertEqual(results[0]["source"], "TIKTOK_EXPLORE")
-        self.assertEqual([c.args[0] for c in page.goto.call_args_list],
-                         ["UI_SEARCH:travel", "https://www.tiktok.com/explore"])
+    def test_empty_beauty_search_never_uses_explore(self):
+        results, page = self.search(["", "", "", self.card("laodong.vn", "News")],
+                                    keywords=["skincare review", " "])
+        self.assertEqual(results, [])
+        self.assertEqual([c.args[0] for c in page.goto.call_args_list], ["UI_SEARCH:skincare review"])
+
+    def test_ignore_sidebar_video(self):
+        html = ("<aside>" + self.card("laodong.vn", "News") + "</aside><main>"
+                + self.card("beautycreator", "Skincare review") + "</main>")
+        self.assertEqual([c["username"] for c in discovery._extract_trending_authors(html)], ["beautycreator"])
 
     def test_no_keywords_reads_trending_without_searching(self):
         results, page = self.search([self.card("creator", "Daily creator video")], keywords=[])
@@ -280,13 +319,13 @@ class TikTokDiscoveryOrderTest(unittest.TestCase):
         self.assertEqual(results, [])
 
     def test_single_output_quota_still_checks_later_keywords(self):
-        pages = ["".join(self.card(f"unrelated{kw}{source}{i}", "Unrelated video caption")
-                         for i in range(3)) for kw in range(3) for source in range(2)]
+        pages = ["".join(self.card(f"unrelated{kw}{i}", "Unrelated video caption")
+                         for i in range(3)) for kw in range(3)]
         pages.append(self.card("matching", "Matching creator daily family vlog"))
         results, page = self.search(pages, keywords=["home", "health", "decor", "family"],
                                     topic_match=lambda c, k: c["username"] == "matching")
         self.assertEqual([c["username"] for c in results], ["matching"])
-        self.assertEqual(page.goto.call_count, 7)
+        self.assertEqual(page.goto.call_count, 4)
 
     def test_topic_rejection_cannot_be_overridden_by_keyword_overlap(self):
         fake = SimpleNamespace(get_llm_enrichment=lambda _: {
@@ -308,7 +347,7 @@ class TikTokDiscoveryOrderTest(unittest.TestCase):
         search = page.locator.return_value.first
         search.fill.assert_called_once_with("review công nghệ", timeout=10000)
 
-    def test_explore_no_creator_evidence_lead_is_rejected_and_reported(self):
+    def test_keyword_search_does_not_verify_or_report_explore_leads(self):
         from app.core.crawl_progress import (
             reset_discovery_rejection_callback,
             set_discovery_rejection_callback,
@@ -316,21 +355,6 @@ class TikTokDiscoveryOrderTest(unittest.TestCase):
 
         rejections = []
         token = set_discovery_rejection_callback(rejections.append)
-
-        def fake_verify(candidate):
-            candidate["creator_check"] = {
-                "decision": "SKIP_INSUFFICIENT",
-                "primary_type": "UNKNOWN",
-                "reason_codes": ["NO_CREATOR_EVIDENCE"],
-            }
-            candidate["requires_manual_review"] = True
-            candidate["_verified_snapshot"] = {
-                "platform": "TIKTOK",
-                "username": candidate["username"],
-                "profile": {"unique_id": candidate["username"], "followers": 55000},
-                "posts": [],
-            }
-            return True
 
         page = MagicMock()
         page.content.side_effect = [
@@ -346,12 +370,12 @@ class TikTokDiscoveryOrderTest(unittest.TestCase):
                  patch.object(discovery, "_open_tiktok_discovery_page"), \
                  patch("app.services.crawled_result_service.get_crawled_tiktok_identifiers", return_value=set()), \
                  patch.object(discovery, "_search_indexed_tiktok_candidates", return_value=[]), \
-                 patch.object(discovery, "_verify_tiktok_candidate_followers", side_effect=fake_verify):
+                 patch.object(discovery, "_verify_tiktok_candidate_followers") as verify:
                 results = discovery.search_new_tiktok_candidates(["review công nghệ"], max_total=1, requested_category="TECH")
         finally:
             reset_discovery_rejection_callback(token)
 
         self.assertEqual(results, [])
-        self.assertEqual([r["username"] for r in rejections], ["random_explore_channel"])
-        self.assertEqual(rejections[0]["decision"], "AUTO_REJECT")
-        self.assertFalse(rejections[0]["database_synced"])
+        self.assertEqual(rejections, [])
+        self.assertEqual(page.content.call_count, 3)
+        verify.assert_not_called()

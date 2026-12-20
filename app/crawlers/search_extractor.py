@@ -108,7 +108,13 @@ def extract_facebook_search_card_candidates(html: str) -> list[dict]:
     candidates = []
     seen_slugs = set()
 
-    for a in soup.find_all("a", href=True):
+    results = soup.select_one('main, [role="main"]') or soup
+    for a in results.find_all("a", href=True):
+        if a.find_parent(["nav", "aside"]) or a.find_parent(role=["navigation", "complementary"]):
+            continue
+        articles = a.find_parents(role="article")
+        if articles and (len(articles) > 1 or not a.find_parent(["h2", "h3", "h4"])):
+            continue
         href = a.get("href", "").strip()
         if not href or href.startswith("#") or href.startswith("javascript:"):
             continue
@@ -165,8 +171,13 @@ def extract_facebook_hashtag_candidates(html: str) -> list[dict]:
     soup = BeautifulSoup(html, "html.parser")
     candidates = []
     seen = set()
-    for article in soup.select('[role="article"]'):
+    results = soup.select_one('main, [role="main"]') or soup
+    for article in results.select('[role="article"]'):
+        if article.find_parent(role=["article", "navigation", "complementary"]) or article.find_parent(["nav", "aside"]):
+            continue
         for anchor in article.select('h2 a[href], h3 a[href], h4 a[href]'):
+            if anchor.find_parent(role="article") is not article:
+                continue
             parsed = urlsplit(urljoin("https://www.facebook.com/", anchor["href"]))
             if parsed.hostname not in {"facebook.com", "www.facebook.com", "m.facebook.com"}:
                 continue

@@ -127,6 +127,13 @@ def search_new_facebook_candidates(
                     page.wait_for_timeout(3500)
                     if any(part in page.url for part in ("/login", "/checkpoint")):
                         raise FacebookDiscoveryError("Facebook không cho khách chưa đăng nhập xem nguồn này. Thử URL profile công khai hoặc thử lại sau.")
+                    if isinstance(page.url, str):
+                        actual = urllib.parse.urlsplit(page.url)
+                        expected = urllib.parse.urlsplit(search_url)
+                        if (urllib.parse.unquote(actual.path).rstrip("/").casefold()
+                                != urllib.parse.unquote(expected.path).rstrip("/").casefold()
+                                or (not is_hashtag and urllib.parse.parse_qs(actual.query).get("q") != [kw])):
+                            raise FacebookDiscoveryError("Facebook redirected away from the requested search.")
                     dismiss_facebook_dialogs(page)
 
                     extractor = (extract_facebook_hashtag_candidates if is_hashtag is True

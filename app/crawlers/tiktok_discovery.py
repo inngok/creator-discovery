@@ -138,12 +138,22 @@ def _iter_topic_checked_candidates(candidates, cache, budget, topic, remaining_q
         yield from results
 
 
+def _caption_text(value: str) -> str:
+    text = (value or "").strip()
+    if re.fullmatch(r"(?:(?:nhi\u1ec1u ng\u01b0\u1eddi th\u00edch|likes?)\s*)?[\d.,]+\s*[kmb]?(?:\s*likes?)?", text, re.I):
+        return ""
+    return text
+
+
 def _extract_trending_authors(html: str) -> list[dict]:
     """Bóc tách tác giả video nổi bật từ các video card."""
     soup = BeautifulSoup(html, "html.parser")
+    for sidebar in soup.select('nav, aside, [role="navigation"], [role="complementary"]'):
+        sidebar.decompose()
+    soup = soup.select_one('main, [role="main"]') or soup
     # Creator cards are shown above video results in the Top search tab.
     found = {c["username"].casefold(): c
-             for c in extract_search_card_candidates(html)}
+             for c in extract_search_card_candidates(str(soup))}
     for link in soup.select('a[href*="/video/"]'):
         match = re.search(r"/@([\w.]+)/video/(\d+)", link.get("href", ""))
         if not match:
@@ -153,8 +163,10 @@ def _extract_trending_authors(html: str) -> list[dict]:
         img = link.find("img")
         img_alt = img.get("alt", "") if img else ""
         link_title = link.get("title", "")
-        fallback_text = text or img_alt or link_title
+        text = _caption_text(text) or _caption_text(img_alt) or _caption_text(link_title)
         for _ in range(5):
+            if text:
+                break
             card = card.parent
             if card is None or card.name in {"body", "html"}:
                 break
@@ -165,11 +177,11 @@ def _extract_trending_authors(html: str) -> list[dict]:
             }
             if authors - {match.group(1).casefold()}:
                 break
-            candidate_text = card.get_text(" ", strip=True)
+            candidate_text = _caption_text(card.get_text(" ", strip=True))
             if 1 <= len(candidate_text) <= 2000:
                 text = candidate_text
                 break
-        evidence_text = text or fallback_text or f"TikTok @{match.group(1)}"
+        evidence_text = text
         username = match.group(1)
         found.setdefault(username.casefold(), {
             "username": username,
@@ -233,6 +245,8 @@ def _search_indexed_tiktok_candidates(
     budget = min(max(max_total * 3, len(keywords) * 3), 30)
     if verification_budget is not None:
         budget = min(budget, max(0, verification_budget))
+    if budget <= 0 or not keywords:
+        return []
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         try:
@@ -259,11 +273,22 @@ def _search_indexed_tiktok_candidates(
                         status = getattr(response, "status", None)
                         if isinstance(status, int) and status >= 400:
                             continue
-                        source_available = True
+                        if source == "www.tiktok.com" and isinstance(page.url, str):
+                            if urllib.parse.unquote(urllib.parse.urlsplit(page.url).path).rstrip("/") != f"/tag/{tag}":
+                                continue
                         soup = BeautifulSoup(page.content(), "html.parser")
+                        if source == "www.tiktok.com":
+                            if _login_page(page):
+                                continue
+                            for sidebar in soup.select('nav, aside, [role="navigation"], [role="complementary"]'):
+                                sidebar.decompose()
+                            soup = soup.select_one('main, [role="main"]') or soup
+                        source_available = True
                         prepared = []
                         for anchor in soup.select("a[href]"):
                             href = urllib.parse.unquote(anchor.get("href", ""))
+                            if source == "www.tiktok.com":
+                                href = urllib.parse.urljoin(url, href)
                             match = re.search(
                                 r"https?://(?:www\.)?tiktok\.com/@([\w.]+)(?:[/?&#]|$)", href
                             )
@@ -373,7 +398,16 @@ def _init_discovery_context(p):
     return context.browser, context
 
 
+def _login_page(page):
+    title = page.title()
+    return isinstance(title, str) and title.casefold().strip() in {
+        "log in | tiktok", "login | tiktok", "đăng nhập | tiktok",
+    }
+
+
 def _ensure_search_available(page, response):
+    if _login_page(page):
+        raise TikTokDiscoveryError("TikTok requires login to see search results.")
     status = getattr(response, "status", 200)
     if isinstance(status, int) and status >= 400:
         raise TikTokDiscoveryError(f"TikTok search unavailable (HTTP {status})")
@@ -386,13 +420,7 @@ def _ensure_search_available(page, response):
         raise TikTokDiscoveryError("TikTok không trả kết quả công khai hoặc yêu cầu xác minh. Sẽ thử nguồn tìm kiếm dự phòng.")
 
 
-def _open_tiktok_discovery_page(page, keyword: str | None):
-    """Use TikTok's own search form, or its Explore feed for trending leads."""
-    if keyword is None:
-        response = page.goto("https://www.tiktok.com/explore", wait_until="domcontentloaded", timeout=20000)
-        page.wait_for_timeout(2500)
-        _ensure_search_available(page, response)
-        return
+def _submit_tiktok_search(page, search_query):
     page.goto("https://www.tiktok.com/", wait_until="domcontentloaded", timeout=20000)
     search = page.locator('input[data-e2e="search-user-input"]:visible, input[type="search"]:visible').first
     page.locator('input[data-e2e="search-user-input"]:visible, input[type="search"]:visible, '
@@ -401,7 +429,6 @@ def _open_tiktok_discovery_page(page, keyword: str | None):
     if not search.is_visible():
         page.locator('[data-e2e="nav-search"]:visible').first.click(timeout=10000)
     search.wait_for(state="visible", timeout=15000)
-    search_query = keyword.strip().lstrip("#").strip() or keyword.strip()
     search.fill(search_query, timeout=10000)
     search.press("Enter", timeout=10000)
     try:
@@ -410,15 +437,37 @@ def _open_tiktok_discovery_page(page, keyword: str | None):
         # Enter may select an autocomplete suggestion without submitting the form.
         page.locator('[data-e2e="search-box-button"]:visible').first.click(timeout=10000)
         page.wait_for_url("**/search**", wait_until="domcontentloaded", timeout=20000)
+
+
+def _open_tiktok_discovery_page(page, keyword: str | None):
+    """Use TikTok's own search form, or its Explore feed for trending leads."""
+    if keyword is None:
+        response = page.goto("https://www.tiktok.com/explore", wait_until="domcontentloaded", timeout=20000)
+        page.wait_for_timeout(2500)
+        _ensure_search_available(page, response)
+        return
+    search_query = keyword.strip().lstrip("#").strip() or keyword.strip()
+    response = None
+    try:
+        _submit_tiktok_search(page, search_query)
+    except PlaywrightTimeoutError:
+        # The desktop search control can be absent or covered by a modal.
+        url = "https://www.tiktok.com/search?" + urllib.parse.urlencode({"q": search_query}, quote_via=urllib.parse.quote)
+        response = page.goto(url, wait_until="domcontentloaded", timeout=20000)
     page.wait_for_timeout(2500)
     try:
         page.locator('a[href*="/video/"], [data-e2e="search-user-card"], '
                      '[data-e2e="search-user-container"], [data-e2e="search-user-item"]').first.wait_for(
             state="visible", timeout=10000)
     except PlaywrightTimeoutError:
-        # An empty result is allowed; source errors below still trigger Explore.
+        # An empty result is allowed; keyword searches can still use indexed results.
         pass
-    _ensure_search_available(page, None)
+    _ensure_search_available(page, response)
+    if isinstance(page.url, str):
+        actual = urllib.parse.urlsplit(page.url)
+        if (actual.path.split("/")[1:2] != ["search"]
+                or urllib.parse.parse_qs(actual.query).get("q") != [search_query]):
+            raise TikTokDiscoveryError("TikTok redirected away from the requested search.")
 
 
 def search_new_tiktok_candidates(
@@ -429,6 +478,9 @@ def search_new_tiktok_candidates(
     Quét trang tìm kiếm TikTok theo từ khóa để tìm kiếm các ứng viên KOC MỚI.
     Trả về danh sách dict chứa: {username, display_name, followers, bio_snippet, profile_url, platform}
     """
+    keywords = [kw.strip() for kw in keywords or [] if kw.strip().lstrip("#").strip()]
+    if not keywords and requested_category and requested_category.strip():
+        keywords = [requested_category.strip()]
     discovered: list[dict] = []
     from app.services.crawled_result_service import get_crawled_tiktok_identifiers
     seen_usernames = get_crawled_tiktok_identifiers()
@@ -458,14 +510,14 @@ def search_new_tiktok_candidates(
                     keyword=kw,
                     stage="search",
                 )
-                sources = ("search", "trending") if kw.strip() else ("trending",)
+                sources = ("search",) if kw.strip() else ("trending",)
                 for source in sources:
                     if len(discovered) >= max_total or verified_count >= verification_budget:
                         break
                     source_budget = (
                         (per_keyword_budget if max_total <= 1 else max(6, verification_budget // max(1, len(keywords or [""]))))
                         if source == "search"
-                        else (2 if kw.strip() else per_keyword_budget)
+                        else per_keyword_budget
                     )
                     try:
                         report_crawl_progress(
@@ -518,17 +570,6 @@ def search_new_tiktok_candidates(
                                     continue
                                 cand = {**cand, "search_keyword": kw,
                                         "source": "TIKTOK_UI_SEARCH" if source == "search" else "TIKTOK_EXPLORE"}
-                                if (
-                                    source == "trending"
-                                    and (requested_category or kw.strip())
-                                    and "NO_CREATOR_EVIDENCE" in ((cand.get("creator_check") or {}).get("reason_codes") or [])
-                                ):
-                                    report_discovery_rejection(build_discovery_rejection_result(
-                                        cand,
-                                        reason_codes=["EXPLORE_NO_CREATOR_EVIDENCE"],
-                                        summary_reason="Ứng viên từ Khám phá chung chưa có bằng chứng nhà sáng tạo rõ ràng.",
-                                    ))
-                                    continue
                                 if topic_match is None:
                                     cand["requires_manual_review"] = True
                                 elif not topic_match:
@@ -574,7 +615,8 @@ def search_new_tiktok_candidates(
                             keyword=kw,
                             stage="search_complete",
                         )
-                        page.wait_for_timeout(1000)
+                        if len(discovered) < max_total and verified_count < verification_budget:
+                            page.wait_for_timeout(1000)
                         if kw_count:
                             break
 
@@ -603,7 +645,7 @@ def search_new_tiktok_candidates(
             search_errors.append(f"Playwright: {type(e).__name__}")
             logger.error(f"[DISCOVERY] Lỗi khởi tạo Playwright Discovery: {e}")
 
-    if not discovered:
+    if not discovered and verified_count < verification_budget and keywords:
         report_crawl_progress(
             "TikTok: đang thử Google và DuckDuckGo làm nguồn tìm kiếm dự phòng.",
             platform="TIKTOK",
@@ -642,5 +684,5 @@ def search_new_tiktok_candidates(
             logger.warning("TikTok indexed supplement unavailable: %s", type(error).__name__)
 
     if not discovered and search_errors and not search_source_available:
-        raise TikTokDiscoveryError("TikTok search and trending discovery failed: " + "; ".join(search_errors[:5]))
+        raise TikTokDiscoveryError("TikTok discovery failed: " + "; ".join(search_errors[:5]))
     return discovered

@@ -88,6 +88,9 @@ def crawl_single_koc_live(username_or_url: str, platform: str = "TIKTOK",
     """
     platform_upper = (platform or "TIKTOK").upper()
     clean_user = clean_username_from_input(username_or_url, platform=platform_upper)
+    if platform_upper == "FACEBOOK" and not clean_user:
+        return {"status": "error", "platform": platform_upper, "username": username_or_url,
+                "error": "Facebook cần username hoặc link hồ sơ; tên hiển thị không đủ để xác định tài khoản."}
     previous = staging_repo.get_candidate(platform_upper, clean_user)
     if previous and previous.decision == Decision.MANAGER_REJECTED:
         return {"status": "error", "error": "Hồ sơ đã bị chuyên viên từ chối. Không thể tự động cào lại để thay đổi quyết định.", "username": clean_user, "platform": platform_upper}

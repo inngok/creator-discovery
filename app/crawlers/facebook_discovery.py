@@ -55,8 +55,9 @@ def search_new_facebook_candidates(
     Tìm tác giả Facebook qua hashtag và Pages theo từ khóa.
     Trả về danh sách dict chứa: {username, display_name, followers, bio_snippet, profile_url, platform}
     """
-    # Kiểm tra session sớm để tránh mở browser rồi mới fail
-    logger.info("Facebook discovery uses anonymous public pages.")
+    from app.crawlers.facebook_session import load_facebook_session
+    logger.info("Facebook discovery uses %s.",
+                "saved session" if load_facebook_session() is not None else "anonymous public pages")
     discovered: list[dict] = []
     seen_usernames = set()
 

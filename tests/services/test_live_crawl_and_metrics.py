@@ -146,6 +146,13 @@ class TestLiveCrawlAndMetrics(unittest.TestCase):
         self.assertEqual(summary["discovery_shortfall"], 2)
         self.assertEqual(summary["failed_count"], 0)
 
+    def test_manual_facebook_display_names_fail_before_queue_or_crawl(self):
+        body = {"platform": "FACEBOOK", "usernames": ["Mẹ Bối Bối", "Góc Của Rư"], "max_channels": 2}
+        for endpoint in ("/api/v1/crawl/batch-crawl", "/api/v1/crawl/batch-crawl/jobs"):
+            response = self.client.post(endpoint, json=body)
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("username hoặc link hồ sơ", response.json()["detail"])
+
     @patch("app.api.routers.crawl_router.category_discovery_service.get_candidates_by_category", return_value=[])
     def test_empty_discovery_is_completed_not_reported_as_interrupted(self, discover):
         response = self.client.post("/api/v1/crawl/batch-crawl", json={

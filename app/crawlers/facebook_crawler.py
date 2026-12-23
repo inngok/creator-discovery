@@ -55,8 +55,8 @@ def clean_facebook_username(username: str) -> str:
 
 
 def _init_facebook_playwright_context(p) -> tuple[BrowserContext, None]:
-    from app.crawlers.public_browser import create_public_context
-    return create_public_context(p, "FACEBOOK"), None
+    from app.crawlers.facebook_session import create_facebook_context
+    return create_facebook_context(p), None
 
 
 def dismiss_facebook_dialogs(page: Page) -> None:

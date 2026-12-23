@@ -427,6 +427,25 @@ class CollectProfileRequest(BaseModel):
     max_age_hours: int = Field(default=168, ge=1, le=720)
 
 
+def validate_manual_facebook_accounts(req: BatchCrawlRequest) -> None:
+    if req.platform.upper() != "FACEBOOK" or not req.usernames:
+        return
+    from app.core.profile_identifiers import normalize_profile_identifier
+
+    invalid = []
+    for value in req.usernames[:req.max_channels]:
+        try:
+            normalize_profile_identifier("FACEBOOK", value)
+        except ValueError:
+            invalid.append(value)
+    if invalid:
+        examples = ", ".join(invalid[:3])
+        raise HTTPException(
+            status_code=400,
+            detail=f"Facebook cần username hoặc link hồ sơ, không dùng tên hiển thị. Hãy sửa {len(invalid)} mục: {examples}",
+        )
+
+
 @router.get("/connections", summary="Check public collection mode for all platforms")
 async def collection_connections() -> dict:
     from app.services.collection_service import PLATFORMS, session_status
@@ -474,6 +493,7 @@ async def test_scrape_koc(req: TestScrapeRequest, x_service_key: Optional[str] =
     description="Cào trực tiếp nhiều KOC trong 1 lượt theo ngành hàng (Taxonomy) hoặc theo danh sách nhập vào.",
 )
 async def batch_crawl_kocs(req: BatchCrawlRequest) -> dict:
+    validate_manual_facebook_accounts(req)
     started_at = time.perf_counter()
     target_candidates: list[dict[str, Any]] = []
 
@@ -669,6 +689,7 @@ router.include_router(post_metrics_router)
 @router.post("/batch-crawl/jobs", status_code=202)
 async def start_batch_crawl_job(req: BatchCrawlRequest) -> dict:
     """Queue a batch without holding an HTTP connection during browser/AI work."""
+    validate_manual_facebook_accounts(req)
     if not is_redis_available():
         raise HTTPException(status_code=503, detail="Crawler queue is unavailable")
     from app.workers.tasks import batch_crawl_job

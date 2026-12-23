@@ -102,6 +102,30 @@ class MetaPublicDataTest(unittest.TestCase):
             self.assertFalse(verify_discovery_profile(candidate))
         self.assertEqual(candidate['market_check']['market'], 'UNKNOWN')
 
+    def test_vietnam_flag_and_contact_evidence_in_bio(self):
+        self.assertTrue(vietnam_market_evidence(
+            {"bio": "Ready for your transformation? Visit @mammamia.clinic 🇻🇳"}, []
+        )["matches"])
+        self.assertFalse(vietnam_market_evidence(
+            {"bio": "Travel blogger 🇺🇸 🇯🇵 🇹🇭 🇻🇳"}, []
+        )["matches"])
+        self.assertFalse(vietnam_market_evidence(
+            {"bio": "Based in Singapore 🇻🇳"}, []
+        )["matches"])
+        self.assertTrue(vietnam_market_evidence(
+            {"bio": "Booking: hello@agency.vn"}, []
+        )["matches"])
+        self.assertTrue(vietnam_market_evidence(
+            {"bio": "Contact +84 901 234 567"}, []
+        )["matches"])
+        self.assertTrue(vietnam_market_evidence(
+            {"bio": "Lifestyle"},
+            [
+                {"caption": "Hôm nay đi ăn bún bò siêu ngon luôn mọi người"},
+                {"caption": "Cuối tuần đi mua sắm quần áo mới cực xinh nha"},
+            ],
+        )["matches"])
+
     def test_old_foreign_snapshot_cannot_bypass_market_filter(self):
         import asyncio
         from unittest.mock import patch, AsyncMock

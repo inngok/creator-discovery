@@ -78,3 +78,36 @@ class FacebookProfileQualityTest(unittest.TestCase):
             "100012345", "https://www.facebook.com/people/Hona-Perfume-USA/100012345/", soup))
         self.assertFalse(crawler._facebook_identity_matches(
             "100012345", "https://www.facebook.com/people/Another-Page/999999/", soup))
+
+    def test_structured_post_merges_with_scrolled_dom_posts_instead_of_discarding_them(self):
+        from app.core.models import Post
+        page, context = MagicMock(), MagicMock()
+        context.new_page.return_value = page
+        page.url = "https://www.facebook.com/schannel.vn"
+        page.content.return_value = (
+            '<title>Schannel | Facebook</title>'
+            '<meta property="og:title" content="Schannel">'
+            '<meta property="og:description" content="1,2 triệu người theo dõi. Công nghệ và giải trí.">'
+        )
+        structured = [Post(platformPostId="p1", postUrl="https://www.facebook.com/schannel.vn/posts/p1",
+                           caption="Bài viết đầu tiên trên Schannel về công nghệ", likes=500)]
+        dom_posts = [
+            Post(platformPostId="fb_dup", postUrl="https://www.facebook.com/schannel.vn/posts/p1",
+                 caption="Bài viết đầu tiên trên Schannel về công nghệ", likes=10),
+            Post(platformPostId="p2", postUrl="https://www.facebook.com/schannel.vn/posts/p2",
+                 caption="Bài viết thứ hai review điện thoại mới ra mắt", likes=300),
+            Post(platformPostId="p3", postUrl="https://www.facebook.com/schannel.vn/posts/p3",
+                 caption="Bài viết thứ ba trải nghiệm thực tế tại Việt Nam", likes=250),
+        ]
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(crawler, "sync_playwright"))
+            stack.enter_context(patch.object(crawler, "_init_facebook_playwright_context", return_value=(context, None)))
+            stack.enter_context(patch.object(crawler, "Stealth"))
+            stack.enter_context(patch.object(crawler, "dismiss_facebook_dialogs"))
+            stack.enter_context(patch.object(crawler, "extract_facebook_posts", return_value=dom_posts))
+            stack.enter_context(patch("app.crawlers.meta_public_data.facebook_structured_posts", return_value=structured))
+            stack.enter_context(patch("app.crawlers.meta_public_data.fetch_facebook_public_html", return_value=None))
+            payload = crawler._crawl_facebook_profile_sync("schannel.vn")
+        self.assertIsNotNone(payload)
+        self.assertEqual([p.platformPostId for p in payload.recentPosts], ["p1", "p2", "p3"])
+        self.assertEqual(payload.recentPosts[0].likes, 500)

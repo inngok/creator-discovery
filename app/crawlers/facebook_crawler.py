@@ -385,7 +385,29 @@ def _crawl_facebook_profile_sync(username: str, *, metrics_only: bool = False) -
                 except Exception as error:
                     logger.warning("[Facebook Crawler] Public HTML unavailable: %s", type(error).__name__)
             if structured_posts:
-                recent_posts = structured_posts[:12]
+                if metrics_only:
+                    recent_posts = structured_posts[:12]
+                else:
+                    merged = list(structured_posts)
+                    seen_ids = {p.platformPostId for p in merged if p.platformPostId}
+                    seen_captions = {
+                        " ".join((p.caption or "").split()).casefold()[:80]
+                        for p in merged
+                        if (p.caption or "").strip()
+                    }
+                    for dom_post in recent_posts:
+                        norm_cap = " ".join((dom_post.caption or "").split()).casefold()[:80]
+                        if (dom_post.platformPostId in seen_ids
+                                or (norm_cap and norm_cap in seen_captions)):
+                            continue
+                        merged.append(dom_post)
+                        if dom_post.platformPostId:
+                            seen_ids.add(dom_post.platformPostId)
+                        if norm_cap:
+                            seen_captions.add(norm_cap)
+                        if len(merged) >= 12:
+                            break
+                    recent_posts = merged[:12]
             if not metrics_only and not recent_posts and "m_soup" in locals():
                 recent_posts = extract_facebook_posts(m_soup, clean_slug, max_posts=8)
 

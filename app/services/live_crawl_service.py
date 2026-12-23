@@ -122,7 +122,9 @@ def crawl_single_koc_live(username_or_url: str, platform: str = "TIKTOK",
     if platform_upper in {"FACEBOOK", "INSTAGRAM"}:
         from app.core.vietnam_evidence import vietnam_market_evidence
         market_check = vietnam_market_evidence(profile_dict, recent_posts)
-        if not market_check["matches"]:
+        # Chỉ lọc tự động theo bằng chứng thị trường VN với luồng tự săn tìm;
+        # tài khoản do người dùng nhập trực tiếp (manual) vẫn phải cào và trả về đầy đủ dữ liệu.
+        if trigger_source != "manual" and not market_check["matches"]:
             return {"status": "error", "platform": platform_upper, "username": clean_user,
                     "error": "Tài khoản không đủ bằng chứng thuộc thị trường Việt Nam.",
                     "market_check": market_check}

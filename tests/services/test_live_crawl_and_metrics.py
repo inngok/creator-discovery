@@ -18,6 +18,68 @@ class TestLiveCrawlAndMetrics(unittest.TestCase):
         self.assertEqual(result["username"], "schannel")
         stage.assert_not_called()
 
+    @patch("app.services.live_crawl_service.metrics_tracker")
+    @patch("app.services.live_crawl_service.append_to_crawled_results")
+    @patch("app.services.live_crawl_service.sync_creator_to_java_backend")
+    @patch("app.services.live_crawl_service.staging_repo")
+    @patch("app.services.live_crawl_service.fetch_raw_creator_profile")
+    def test_manual_instagram_crawl_is_not_rejected_by_vietnam_market_filter(
+        self, fetch, staging, sync, _append, _metrics
+    ):
+        from app.services.live_crawl_service import crawl_single_koc_live
+        staging.get_candidate.return_value = None
+        sync.side_effect = lambda **kw: (True, None, kw["decision_result"])
+        profile = {
+            "author_id": "1938954265",
+            "unique_id": "vuduy2412",
+            "display_name": "Call me Duy",
+            "followers": 247454,
+            "following": 0,
+            "heart_count": 0,
+            "video_count": 1,
+            "bio": "Your Debonair Asian standards",
+            "avatar_url": "",
+            "is_verified": False,
+            "profile_url": "https://www.instagram.com/vuduy2412",
+            "latency_ms": 50.0,
+        }
+        posts = [{"platformPostId": "p1", "caption": "English caption only", "views": 0, "likes": 100}]
+        fetch.return_value = (profile, posts, None)
+
+        with patch("app.services.ai_candidate_review.review_candidate", side_effect=lambda _m, _p, d, _llm: d):
+            manual_res = crawl_single_koc_live("vuduy2412", "INSTAGRAM", trigger_source="manual")
+        self.assertEqual(manual_res["status"], "success")
+        self.assertEqual(manual_res["followers"], 247454)
+
+        discovery_res = crawl_single_koc_live("vuduy2412", "INSTAGRAM", trigger_source="discovery")
+        self.assertEqual(discovery_res["status"], "error")
+        self.assertIn("thị trường Việt Nam", discovery_res["error"])
+
+    @patch("app.api.routers.crawl_router.crawl_single_koc_live")
+    def test_batch_crawl_sets_manual_trigger_source_for_usernames(self, mock_live):
+        mock_live.return_value = {
+            "status": "success",
+            "platform": "INSTAGRAM",
+            "username": "vuduy2412",
+            "display_name": "Call me Duy",
+            "followers": 247454,
+            "video_count": 11,
+            "bio": "Visit @mammamia.clinic 🇻🇳",
+            "decision": "NEEDS_MANAGER_REVIEW",
+            "primary_type": "KOL",
+            "database_synced": True,
+            "latency_ms": 120.0,
+        }
+        res = self.client.post(
+            "/api/v1/crawl/batch-crawl",
+            json={"platform": "INSTAGRAM", "usernames": ["vuduy2412"], "max_channels": 1},
+        )
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(body["summary"]["success_count"], 1)
+        self.assertEqual(body["results"][0]["followers"], 247454)
+        self.assertEqual(mock_live.call_args.kwargs.get("trigger_source"), "manual")
+
     @patch.dict("os.environ", {"DB_NORMALIZATION_API_KEY": "test-key"})
     @patch("app.api.routers.crawl_router.crawl_single_koc_live")
     @patch("app.services.linked_channel_metrics.fetch_raw_creator_profile")

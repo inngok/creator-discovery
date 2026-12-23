@@ -609,12 +609,15 @@ async def batch_crawl_kocs(req: BatchCrawlRequest) -> dict:
             keyword=c.get("search_keyword"),
             stage="profile",
         )
+        crawl_trigger_source = "manual" if req.usernames else "discovery"
         try:
             if c.get("_verified_snapshot"):
                 res = await asyncio.to_thread(run_profile_work, crawl_single_koc_live, c["username"], c_plat,
-                                              verified_snapshot=c["_verified_snapshot"])
+                                              verified_snapshot=c["_verified_snapshot"],
+                                              trigger_source=crawl_trigger_source)
             else:
-                res = await asyncio.to_thread(run_profile_work, crawl_single_koc_live, c["username"], c_plat)
+                res = await asyncio.to_thread(run_profile_work, crawl_single_koc_live, c["username"], c_plat,
+                                              trigger_source=crawl_trigger_source)
         except Exception as error:
             logger.warning("Batch profile failed (%s): %s", c_plat, type(error).__name__)
             res = {"status": "error", "platform": c_plat, "username": c["username"],

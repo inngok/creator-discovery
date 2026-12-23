@@ -199,7 +199,7 @@ def _execute_deep_crawl(
             raise task_self.retry(countdown=retry_countdown)
 
         # 🛡️ GUARD 2: POST-CRAWL VALIDATION GUARD
-        if plat in {"FACEBOOK", "INSTAGRAM"}:
+        if plat in {"FACEBOOK", "INSTAGRAM"} and trigger_source != "manual" and not is_refresh:
             from app.core.vietnam_evidence import vietnam_market_evidence
             market_check = vietnam_market_evidence(
                 {"bio": result.creator.bio},

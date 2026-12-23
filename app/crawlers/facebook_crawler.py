@@ -4,6 +4,7 @@ import os
 import re
 import unicodedata
 from typing import List, Optional
+from urllib.parse import parse_qs, urlsplit
 
 from bs4 import BeautifulSoup
 from playwright.sync_api import BrowserContext, Page, sync_playwright, TimeoutError as PlaywrightTimeoutError
@@ -208,6 +209,47 @@ def _is_facebook_access_title(title: str) -> bool:
     }
 
 
+def _facebook_identity_matches(expected: str, final_url: str, soup: BeautifulSoup) -> bool:
+    """Reject Facebook redirects that render a different account than requested."""
+    expected = expected.strip().lstrip("@").casefold()
+    parsed = urlsplit(final_url)
+    if parsed.scheme != "https" or parsed.hostname not in {
+        "facebook.com", "www.facebook.com", "m.facebook.com"
+    }:
+        return False
+
+    observed_ids = set()
+    profile_id = soup.find("meta", property="fb:profile_id")
+    if profile_id and profile_id.get("content"):
+        observed_ids.add(profile_id["content"].strip().casefold())
+    canonical = soup.find("meta", property="og:url")
+    if canonical and canonical.get("content"):
+        canonical_url = urlsplit(canonical["content"])
+        if canonical_url.hostname in {"facebook.com", "www.facebook.com", "m.facebook.com"}:
+            canonical_id = parse_qs(canonical_url.query).get("id", [""])[0]
+            if canonical_url.path.rstrip("/").casefold() == "/profile.php" and canonical_id:
+                observed_ids.add(canonical_id.casefold())
+            else:
+                canonical_parts = [part for part in canonical_url.path.strip("/").split("/") if part]
+                if len(canonical_parts) == 3 and canonical_parts[0].casefold() == "people":
+                    observed_ids.add(canonical_parts[2].casefold())
+                elif canonical_parts:
+                    observed_ids.add(canonical_parts[0].casefold())
+
+    path_parts = [part for part in parsed.path.strip("/").split("/") if part]
+    if expected.isdigit():
+        route_id = ""
+        if parsed.path.rstrip("/").casefold() == "/profile.php":
+            route_id = parse_qs(parsed.query).get("id", [""])[0].casefold()
+        elif len(path_parts) == 3 and path_parts[0].casefold() == "people":
+            route_id = path_parts[2].casefold()
+        if route_id:
+            return expected == route_id
+        return expected in observed_ids
+
+    return bool(path_parts) and path_parts[0].casefold() == expected
+
+
 def _crawl_facebook_profile_sync(username: str, *, metrics_only: bool = False) -> Optional[IngestPayload]:
     from app.core.profile_identifiers import facebook_profile_reference
     try:
@@ -289,6 +331,12 @@ def _crawl_facebook_profile_sync(username: str, *, metrics_only: bool = False) -
 
             if not metrics_only and _is_facebook_access_title(display_name):
                 logger.warning("[Facebook Crawler] Access page title; refusing an unverified profile.")
+                return None
+
+            identity_soup = (m_soup if "m_soup" in locals() and page.url.startswith("https://m.facebook.com/")
+                             else soup)
+            if not _facebook_identity_matches(clean_slug, page.url, identity_soup):
+                logger.warning("[Facebook Crawler] Requested identity did not match the rendered profile; refusing result.")
                 return None
 
             # Loại bỏ tiền tố thống kê tự sinh của Facebook

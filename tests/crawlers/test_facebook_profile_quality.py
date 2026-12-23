@@ -23,10 +23,10 @@ class FacebookProfileQualityTest(unittest.TestCase):
             self.assertFalse(verify_discovery_profile(candidate))
         self.assertEqual(fetch.call_args.args[:2], (route, "FACEBOOK"))
 
-    def crawl(self, mobile_title):
+    def crawl(self, mobile_title, final_url="https://www.facebook.com/HonaPerfumeUSA"):
         page, context = MagicMock(), MagicMock()
         context.new_page.return_value = page
-        page.url = "https://www.facebook.com/HonaPerfumeUSA"
+        page.url = final_url
         page.content.side_effect = [
             '<title>Đăng nhập vào Facebook</title>'
             '<meta property="og:description" content="Westminster, California. 24 người theo dõi.">',
@@ -66,3 +66,15 @@ class FacebookProfileQualityTest(unittest.TestCase):
                     self.assertFalse(verify_discovery_profile(candidate))
                 save.assert_not_called()
                 self.assertFalse(candidate["market_check"]["matches"])
+
+    def test_facebook_redirect_to_a_different_page_is_refused(self):
+        payload, _ = self.crawl("Another Page", final_url="https://www.facebook.com/AnotherPage")
+        self.assertIsNone(payload)
+
+    def test_facebook_numeric_identity_accepts_the_canonical_people_route(self):
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup('<meta property="fb:profile_id" content="100012345">', "html.parser")
+        self.assertTrue(crawler._facebook_identity_matches(
+            "100012345", "https://www.facebook.com/people/Hona-Perfume-USA/100012345/", soup))
+        self.assertFalse(crawler._facebook_identity_matches(
+            "100012345", "https://www.facebook.com/people/Another-Page/999999/", soup))

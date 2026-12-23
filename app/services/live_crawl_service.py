@@ -109,6 +109,12 @@ def crawl_single_koc_live(username_or_url: str, platform: str = "TIKTOK",
     if err_resp is not None:
         return err_resp
 
+    if platform_upper in {"FACEBOOK", "INSTAGRAM"} and not (
+        profile_dict.get("followers") or recent_posts
+    ):
+        return {"status": "error", "platform": platform_upper, "username": clean_user,
+                "error": "Hồ sơ công khai chưa có số người theo dõi hoặc bài đăng để kiểm tra."}
+
     market_check = None
     if platform_upper in {"FACEBOOK", "INSTAGRAM"}:
         from app.core.vietnam_evidence import vietnam_market_evidence

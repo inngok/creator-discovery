@@ -233,3 +233,10 @@ class BatchParallelismTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["summary"]["success_count"], 2)
         self.assertEqual(result["summary"]["failed_count"], 1)
         self.assertEqual([r["username"] for r in result["results"]], ["first", "bad", "last"])
+
+    async def test_batch_preserves_requested_username_when_crawler_omits_it(self):
+        from app.api.routers import crawl_router as router
+        request = router.BatchCrawlRequest(usernames=["schannel"], platform="FACEBOOK", max_channels=1)
+        with patch.object(router, "crawl_single_koc_live", return_value={"status": "error", "username": "", "error": "blocked"}):
+            result = await router.batch_crawl_kocs(request)
+        self.assertEqual(result["results"][0]["username"], "schannel")

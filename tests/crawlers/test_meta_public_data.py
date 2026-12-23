@@ -87,11 +87,11 @@ class MetaPublicDataTest(unittest.TestCase):
         for bio in ("", "Contact for work: creator@example.test"):
             self.assertTrue(vietnam_market_evidence({"bio": bio}, posts)["matches"])
 
-    def test_missing_market_evidence_is_review_not_rejection(self):
+    def test_missing_market_evidence_is_excluded_from_discovery(self):
         from app.core.crawl_progress import build_discovery_rejection_result
         result = build_discovery_rejection_result({"username": "creator", "platform": "INSTAGRAM"},
             reason_codes=["INSUFFICIENT_VIETNAM_EVIDENCE"], summary_reason="Chờ xác minh thị trường")
-        self.assertEqual(result["decision"], "NEEDS_MANAGER_REVIEW")
+        self.assertEqual(result["decision"], "AUTO_REJECT")
 
     def test_discovery_market_check_cannot_use_search_snippet(self):
         from unittest.mock import patch

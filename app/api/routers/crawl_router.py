@@ -482,7 +482,7 @@ async def batch_crawl_kocs(req: BatchCrawlRequest) -> dict:
     # 1. Nếu người dùng tự nhập danh sách username/link
     if req.usernames:
         for u in req.usernames[:req.max_channels]:
-            if u.strip():
+            if u.strip().lstrip("@").strip():
                 target_candidates.append({
                     "username": u.strip(),
                     "platform": req.platform.upper(),
@@ -516,6 +516,8 @@ async def batch_crawl_kocs(req: BatchCrawlRequest) -> dict:
                 limit=req.max_channels,
                 platform=req.platform.upper(),
             )
+            target_candidates = [candidate for candidate in target_candidates
+                                 if (candidate.get("username") or "").strip().lstrip("@").strip()]
         except (FacebookDiscoveryError, TikTokDiscoveryError, InstagramDiscoveryError) as error:
             raise HTTPException(status_code=502, detail=str(error)) from error
         finally:
@@ -597,6 +599,8 @@ async def batch_crawl_kocs(req: BatchCrawlRequest) -> dict:
             logger.warning("Batch profile failed (%s): %s", c_plat, type(error).__name__)
             res = {"status": "error", "platform": c_plat, "username": c["username"],
                    "error": "Không lấy được dữ liệu công khai. Nguồn có thể đang chặn truy cập; thử lại sau."}
+        if not (res.get("username") or "").strip().lstrip("@").strip():
+            res["username"] = c["username"]
         if c.get("search_keyword"):
             res["search_keyword"] = c["search_keyword"]
         return c, c_plat, res

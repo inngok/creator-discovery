@@ -8,6 +8,16 @@ class TestLiveCrawlAndMetrics(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
 
+    @patch("app.services.live_crawl_service.staging_repo.upsert_candidate")
+    @patch("app.services.live_crawl_service.fetch_raw_creator_profile")
+    def test_empty_facebook_profile_is_not_staged(self, fetch, stage):
+        from app.services.live_crawl_service import crawl_single_koc_live
+        fetch.return_value = ({"followers": 0}, [], None)
+        result = crawl_single_koc_live("schannel", "FACEBOOK")
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["username"], "schannel")
+        stage.assert_not_called()
+
     @patch.dict("os.environ", {"DB_NORMALIZATION_API_KEY": "test-key"})
     @patch("app.api.routers.crawl_router.crawl_single_koc_live")
     @patch("app.services.linked_channel_metrics.fetch_raw_creator_profile")

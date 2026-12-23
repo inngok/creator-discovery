@@ -101,6 +101,7 @@ def search_new_facebook_candidates(
                 searches.append((keyword, f"https://www.facebook.com/search/pages/?q={urllib.parse.quote(keyword)}", False))
 
             # Only native Facebook sources; external indexes produced unrelated leads.
+            # Search hashtags first: anonymous /search/pages/ currently returns HTTP 404.
             searches.sort(key=lambda search: 0 if search[2] else 1)
             searches = deque(searches)
             while searches:

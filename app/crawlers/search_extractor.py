@@ -143,9 +143,11 @@ def extract_facebook_search_card_candidates(html: str) -> list[dict]:
         if parent_card:
             text_lines = [line.strip() for line in parent_card.stripped_strings if line.strip()]
             for line in text_lines:
-                if any(kw in line.lower() for kw in ["người theo dõi", "followers", "lượt thích", "likes"]):
+                if any(kw in line.lower() for kw in ["người theo dõi", "followers"]):
                     if not followers:
                         followers = parse_follower_string(line)
+                elif any(kw in line.lower() for kw in ["lượt thích", "likes"]):
+                    continue
                 elif line != display_name and len(line) > 3:
                     snippet_parts.append(line)
 

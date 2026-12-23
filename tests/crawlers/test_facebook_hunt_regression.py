@@ -20,6 +20,7 @@ class FacebookHuntRegressionTest(unittest.TestCase):
         page.url = "https://www.facebook.com/hashtag/tech"
 
         def navigate(url, **kwargs):
+            page.url = url
             page.content.return_value = ('<div role="article"><h2><a href="/tech.creator">Creator</a></h2></div>'
                                          if url.endswith("/hashtag/tech") else "")
             return SimpleNamespace(status=200)
@@ -223,6 +224,11 @@ class FacebookHuntRegressionTest(unittest.TestCase):
 
     def test_likes_alone_do_not_become_followers(self):
         self.assertEqual(extract_facebook_followers("914 likes", "20 comments"), 0)
+
+    def test_search_card_likes_are_not_followers(self):
+        from app.crawlers.search_extractor import extract_facebook_search_card_candidates
+        html = '<main><div><a href="/tech.creator">Tech Creator</a><span>914 likes</span></div></main>'
+        self.assertEqual(extract_facebook_search_card_candidates(html)[0]["followers"], 0)
 
     @patch("app.crawlers.discovery_crawler.search_new_facebook_candidates")
     def test_facebook_uses_live_keyword_search_not_staging(self, search):

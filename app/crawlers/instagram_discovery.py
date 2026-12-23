@@ -253,6 +253,7 @@ def search_new_instagram_candidates(
     checks, budget = 0, min(max(max_total * 3, len(terms) * 3), 60)
     accessible = False
     counts = {}
+    hashtag_rate_limited = False
     browser = None
     with sync_playwright() as p:
         try:
@@ -273,6 +274,8 @@ def search_new_instagram_candidates(
             for kw, source, url in sources:
                 if len(discovered) >= max_total or checks >= budget:
                     break
+                if source == "hashtag" and hashtag_rate_limited:
+                    continue
                 if counts.get(kw, 0) >= max_per_keyword:
                     continue
                 report_crawl_progress(
@@ -341,7 +344,11 @@ def search_new_instagram_candidates(
                         pass
                     continue
                 except Exception as error:
-                    errors.append(f"{source}: {type(error).__name__}: {str(error)[:200]}")
+                    if source == "hashtag" and "HTTP 429" in str(error):
+                        hashtag_rate_limited = True
+                        errors.append("Instagram hashtag HTTP 429 (rate limited)")
+                    else:
+                        errors.append(f"{source}: {type(error).__name__}: {str(error)[:200]}")
                     logger.warning("Instagram %s unavailable: %s", source, type(error).__name__)
                     report_crawl_progress(
                         f"Instagram: {source} không khả dụng, đang thử nguồn tiếp theo.",
@@ -356,5 +363,5 @@ def search_new_instagram_candidates(
             if browser is not None:
                 browser.close()
     if errors and not accessible and not discovered:
-        raise InstagramDiscoveryError("Instagram discovery unavailable: " + "; ".join(errors[:5]))
+        raise InstagramDiscoveryError("Instagram discovery unavailable: " + "; ".join(dict.fromkeys(errors[:5] + errors[-2:])))
     return discovered

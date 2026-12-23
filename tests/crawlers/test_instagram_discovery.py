@@ -27,6 +27,18 @@ class TestInstagramDiscovery(unittest.TestCase):
             _collect_instagram_hashtag_candidates(page, MagicMock(),
                                                   "https://www.instagram.com/explore/tags/food/", 1)
 
+    @patch("app.crawlers.instagram_discovery._collect_instagram_hashtag_candidates")
+    @patch("app.crawlers.instagram_discovery.sync_playwright")
+    def test_hashtag_rate_limit_skips_remaining_tags_and_reports_other_sources(self, playwright, collect):
+        from app.crawlers.instagram_discovery import InstagramDiscoveryError
+        collect.side_effect = InstagramDiscoveryError("Instagram hashtag HTTP 429")
+        page = playwright.return_value.__enter__.return_value.chromium.launch.return_value.new_context.return_value.new_page.return_value
+        page.goto.return_value.status = 403
+        with self.assertRaisesRegex(InstagramDiscoveryError, "Google HTTP 403") as failure:
+            search_new_instagram_candidates(["food", "tech"], max_total=1)
+        self.assertIn("HTTP 429", str(failure.exception))
+        collect.assert_called_once()
+
     @patch("app.crawlers.instagram_discovery._verify_instagram_candidate", return_value=False)
     @patch("app.crawlers.instagram_discovery._collect_instagram_hashtag_candidates")
     @patch("app.crawlers.instagram_discovery.sync_playwright")
